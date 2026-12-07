@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-4D9DFF">
-  <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-34D8A0">
-  <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-A47CFF">
-  <a href="https://www.skool.com/vibe-community-vip"><img alt="Vibe Community VIP" src="https://img.shields.io/badge/comunidad-Vibe%20Community%20VIP-FF6B6B"></a>
+  <img alt="Windows 10/11" src="docs/insignias/windows.svg">
+  <img alt="Python 3.11+" src="docs/insignias/python.svg">
+  <img alt="Licencia MIT" src="docs/insignias/licencia.svg">
+  <a href="https://www.skool.com/vibe-community-vip"><img alt="Vibe Community VIP" src="docs/insignias/comunidad.svg"></a>
 </p>
 
 ![Pizarra oscura (tecla K)](docs/pizarra-oscura.png)
