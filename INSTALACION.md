@@ -83,7 +83,9 @@ escondido en la flechita `^`). Ya puedes probar `Alt+1`, `Alt+2` y `Alt+5`.
 - `Alt+1` zoom · `Alt+2` dibujar · `Alt+5` zoom en vivo
 - Dentro: arrastra para dibujar. `Shift` línea, `Ctrl` rectángulo, `Tab` elipse,
   `Ctrl+Shift` flecha.
-- Colores: `R` coral, `O` ámbar, `G` menta, `B` azul, `P` violeta, `N` neutro.
+- Colores: `R` coral, `O` ámbar, `G` menta, `A` azul, `P` violeta, `N` neutro.
+- Borrador: `B` borra la línea completa que toques, `Shift+B` es una goma que borra
+  solo el pedazo por donde pasas.
 - `T` texto · `K` pizarra oscura · `W` pizarra clara · `Ctrl+Z` deshacer · `E` borrar todo
 - `Esc` o clic derecho para salir.
 

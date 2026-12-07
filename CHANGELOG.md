@@ -5,6 +5,22 @@ Todos los cambios notables de **Pizarra Zoom** se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y este proyecto se rige por [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.2.0] - 2026-12-07
+
+### Agregado
+- **Borrador con dos modos.** `B` borra la línea completa con solo tocarla y
+  `Shift+B` es una goma que borra solo el pedazo por donde pasas (las figuras se
+  convierten en trazos cortados; la punta de la flecha se borra entera o se
+  queda). Funciona con trazos, figuras, flechas y texto. El cursor muestra el
+  tamaño del borrador y la rueda lo cambia.
+- `scripts/prueba_borrador.py`: prueba automática del borrador y del deshacer.
+
+### Cambiado
+- **El azul pasó de la `B` a la `A`** para dejar la `B` al borrador (en ZoomIt la
+  `B` es el azul). `Shift+A` es el resaltador azul.
+- **`Ctrl+Z` ahora deshace cualquier cambio**, no solo el último trazo: una pasada
+  del borrador o un `E` (borrar todo) se recuperan de una vez.
+
 ## [0.1.0] - 2026-12-07
 
 Primera versión: lo que hace ZoomIt en el día a día, con estilo moderno.

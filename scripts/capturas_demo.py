@@ -43,7 +43,7 @@ def scene(cfg, neutral: QColor) -> list[Item]:
     f = cfg.font_family
     it = []
     it.append(Item("text", neutral, 4, [QPointF(112, 84)], text="Cómo llega un lead", font_size=46, font_family=f))
-    boxes = [(112, 252, "Anuncio", "B"), (616, 252, "WhatsApp", "G"), (1120, 252, "Venta", "P")]
+    boxes = [(112, 252, "Anuncio", "A"), (616, 252, "WhatsApp", "G"), (1120, 252, "Venta", "P")]
     for x, y, label, key in boxes:
         it.append(Item("rect", C(key), 4, [QPointF(x, y), QPointF(x + 364, y + 168)]))
         it.append(Item("text", neutral, 4, [QPointF(x + 36, y + 58)], text=label, font_size=36, font_family=f))

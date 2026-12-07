@@ -54,15 +54,30 @@ Dentro del modo dibujo:
 | `Ctrl` + arrastrar | Rectángulo |
 | `Tab` + arrastrar | Elipse |
 | `Ctrl+Shift` + arrastrar | Flecha |
-| `R` `O` `G` `B` `P` `N` | Coral, ámbar, menta, azul, violeta, neutro (`Y` también es ámbar) |
+| `R` `O` `G` `A` `P` `N` | Coral, ámbar, menta, azul, violeta, neutro (`Y` también es ámbar) |
 | `Shift` + color | Resaltador de ese color |
-| Rueda o `↑` `↓` | Grosor de la pluma (o tamaño del texto mientras escribes) |
+| `B` + arrastrar | **Borrador de línea completa:** borra cada trazo, figura, flecha o texto que toques |
+| `Shift+B` + arrastrar | **Goma:** borra solo el pedazo por donde pasas (las figuras quedan cortadas) |
+| Rueda o `↑` `↓` | Grosor de la pluma, tamaño del borrador o tamaño del texto mientras escribes |
 | `T` | Escribir texto donde está el cursor. `Enter` = nueva línea, `Esc` = terminar |
 | `K` / `W` | Pizarra oscura / clara (otra vez la misma tecla la quita) |
-| `Ctrl+Z` | Deshacer |
+| `Ctrl+Z` | Deshacer (también lo borrado con `B`, `Shift+B` o `E`) |
 | `E` | Borrar todo |
 | `Ctrl+C` / `Ctrl+S` | Copiar lo que se ve / guardarlo como PNG en `Imágenes\Pizarra Zoom` |
 | `Esc` o clic derecho | Salir (con zoom-out tipo telescopio si estabas en zoom) |
+
+### El borrador
+
+`B` activa el borrador de **línea completa** y `Shift+B` la **goma**. Mantén el
+clic y pasa por encima de lo que quieras borrar. El cursor se vuelve un círculo
+del tamaño del borrador (con una × cuando borra líneas completas) y la rueda lo
+agranda o lo achica. Pulsa la misma combinación otra vez, o elige un color, para
+volver a la pluma. Cada pasada se deshace de una sola vez con `Ctrl+Z`.
+
+> **Diferencia con ZoomIt:** en ZoomIt la `B` es el azul. Aquí el azul pasó a la
+> `A` (de *azul*) para dejar la `B` al borrador.
+
+![Borrador: B y Shift+B](docs/borrador.png)
 
 Funciona en **varios monitores** (se abre en el que tiene el mouse) y con
 **escalas de pantalla de 125 %, 150 %, etc.**: la captura y los trazos se ven
@@ -112,6 +127,8 @@ Los colores de la paleta y de las pizarras están al principio de
 ```
 
 Eso regenera las imágenes de `docs/` con el mismo código que pinta la app.
+`scripts\prueba_borrador.py` comprueba el borrador y el deshacer sin abrir nada
+en pantalla.
 
 ## Por qué Python + PySide6 (Qt)
 

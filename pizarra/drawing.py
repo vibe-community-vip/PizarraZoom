@@ -29,7 +29,7 @@ TEXT_WEIGHT = QFont.Weight.DemiBold
 
 @dataclass
 class Item:
-    kind: str                       # pen | line | rect | ellipse | arrow | text
+    kind: str                       # pen | line | rect | ellipse | arrow | text | poly
     color: QColor
     width: float
     points: list[QPointF] = field(default_factory=list)  # pen: todos; figuras: [inicio, fin]
@@ -57,6 +57,10 @@ class Item:
                     mid = (pts[i] + pts[i + 1]) / 2
                     p.quadTo(pts[i], mid)
                 p.lineTo(pts[-1])
+            return p
+        if self.kind == "poly":  # punta de flecha suelta (queda al borrar con la goma)
+            p.addPolygon(QPolygonF(pts))
+            p.closeSubpath()
             return p
         a, b = pts[0], pts[-1]
         if self.kind == "line":
@@ -146,6 +150,8 @@ def paint_item(p: QPainter, item: Item, shadow: bool = True) -> None:
 
     path = item.path()
     head = item._arrow_head() if item.kind == "arrow" else None
+    if item.kind == "poly":
+        head, path = QPolygonF(item.points), QPainterPath()
 
     if shadow:
         for grow, alpha, dy in SHADOW_PASSES:

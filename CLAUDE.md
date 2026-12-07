@@ -23,6 +23,7 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
 | `hotkeys.py` | `RegisterHotKey` en un hilo con bucle de mensajes propio; emite `triggered(nombre)` al hilo de Qt. `register()` devuelve si Windows aceptó el atajo. |
 | `overlay.py` | Ventana a pantalla completa (sin marco, siempre encima). Estados `zoom` (encuadre sigue al mouse) y `draw`. Texto, pizarras, deshacer, copiar/guardar, animaciones. |
 | `drawing.py` | `Item` (trazo, figura o texto), cómo se pinta con sombra, fuente, pizarra con puntos y ajuste a la cuadrícula. Todo lo estético está aquí. |
+| `eraser.py` | Borrador: `hits()` (¿el barrido toca el trazo?) para `B` y `cut()` (pedazos que sobreviven) para la goma `Shift+B`. |
 | `livezoom.py` | Zoom en vivo con `Magnification.dll` (`MagSetFullscreenTransform`). |
 | `config.py` | Paleta, colores de pizarras y lectura del `.env` (`PIZARRA_*`). |
 | `icon.py` | Ícono de la bandeja dibujado en código. |
@@ -49,6 +50,12 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
 - **Rendimiento:** fondo (`_bg_cache`) y trazos terminados (`_layer`) se cachean
   como pixmaps; por cada movimiento solo se repinta el trazo en curso. Deshacer o
   cambiar de pizarra reconstruye la capa.
+- **Deshacer = historial de fotos** (`history`): antes de cada cambio se guarda una
+  copia de la lista `items`. Así una pasada del borrador o `E` se deshace de una vez.
+  Por eso el borrador **crea `Item` nuevos** y nunca modifica los existentes.
+- **Goma:** la figura se aplana en puntos cada 1.5 px y se parte donde la toca; los
+  pedazos son trazos libres. La punta de una flecha cortada queda como `poly`.
+- **`B` no es un color** (en ZoomIt sí): el azul pasó a `A`.
 - **Tab** se atrapa en `event()` (antes de que Qt la use para mover el foco).
 - **El clic que fija el zoom** no deja un punto (`_entry_click`).
 - **Tinta neutra (`N`)** guarda `neutral=True` y cambia de color al cambiar de pizarra.
@@ -56,6 +63,9 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
   zoom en vivo está activo; si no, robarían esas teclas a todo el sistema.
 
 ## Cómo probar cambios
+
+- Borrador y deshacer: `.env\Scripts\python.exe scripts\prueba_borrador.py`
+  (no muestra ventanas; termina en `TODO BIEN`).
 
 - Estilo: `.\venv\Scripts\python.exe scripts\capturas_demo.py` regenera `docs/*.png`
   con el código real de pintado. Míralas antes de dar un cambio visual por bueno.

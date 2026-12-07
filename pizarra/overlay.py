@@ -22,6 +22,7 @@ from PySide6.QtGui import (QColor, QCursor, QFontMetricsF, QGuiApplication, QKey
 from PySide6.QtWidgets import QWidget
 
 from .config import NEUTRAL_ON_DARK, NEUTRAL_ON_LIGHT, PALETTE, Config
+from . import eraser
 from .drawing import Item, make_font, paint_board, paint_item, snap
 
 ZOOM_STEP = 1.25
@@ -66,6 +67,11 @@ class Overlay(QWidget):
         self.tab_down = False
         self._highlight = False
         self._entry_click = False
+        self.eraser: str | None = None   # None | "stroke" (B) | "segment" (Shift+B)
+        self.eraser_radius = 14.0
+        self.history: list[list[Item]] = []   # fotos de `items` para Ctrl+Z
+        self._erase_before: list[Item] | None = None
+        self._erase_last: QPointF | None = None
         self.closing = False
         self._close_composite: QPixmap | None = None
         self._close_from = 1.0
@@ -104,6 +110,9 @@ class Overlay(QWidget):
         self.font_size = self.cfg.font_size
         self.tab_down = False
         self._highlight = False
+        self.eraser = None
+        self.history = []
+        self._erase_before = self._erase_last = None
 
         geo = screen.geometry()
         if self.screen() is not screen:
@@ -295,6 +304,9 @@ class Overlay(QWidget):
         if self.text_item is not None:
             self.setCursor(Qt.CursorShape.IBeamCursor)
             return
+        if self.eraser is not None:
+            self._eraser_cursor()
+            return
         dpr = self.devicePixelRatioF() or 1.0
         d = max(12.0, self.pen_width + 8)
         pm = QPixmap(round((d + 4) * dpr), round((d + 4) * dpr))
@@ -313,7 +325,69 @@ class Overlay(QWidget):
         p.end()
         self.setCursor(QCursor(pm, round(c), round(c)))
 
+    def _eraser_cursor(self) -> None:
+        """Círculo del tamaño real del borrador. Con una × si borra la línea completa."""
+        dpr = self.devicePixelRatioF() or 1.0
+        r = self.eraser_radius
+        size = 2 * r + 6
+        pm = QPixmap(round(size * dpr), round(size * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        c = QPointF(size / 2, size / 2)
+        p.setBrush(QColor(255, 255, 255, 40))
+        p.setPen(QPen(QColor(0, 0, 0, 120), 3.0))
+        p.drawEllipse(c, r, r)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        dash = QPen(QColor(255, 255, 255, 235), 1.6)
+        if self.eraser == "stroke":
+            dash.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(dash)
+        p.drawEllipse(c, r, r)
+        if self.eraser == "stroke":
+            k = min(5.0, r * 0.45)
+            for pen in (QPen(QColor(0, 0, 0, 120), 3.2), QPen(QColor(255, 255, 255, 235), 1.6)):
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                p.setPen(pen)
+                p.drawLine(c + QPointF(-k, -k), c + QPointF(k, k))
+                p.drawLine(c + QPointF(-k, k), c + QPointF(k, -k))
+        p.end()
+        self.setCursor(QCursor(pm, round(size / 2), round(size / 2)))
+
+    def _set_eraser(self, kind: str | None) -> None:
+        self.eraser = kind
+        self._update_cursor()
+        if kind:
+            self.toast.emit("borrador: línea completa" if kind == "stroke" else "borrador: goma")
+
+    def _erase(self, a: QPointF, b: QPointF) -> None:
+        r = self.eraser_radius
+        out: list[Item] = []
+        changed = False
+        for it in self.items:
+            if self.eraser == "stroke":
+                if eraser.hits(it, a, b, r):
+                    changed = True
+                    continue
+                out.append(it)
+            else:
+                pieces = eraser.cut(it, a, b, r)
+                if pieces is None:
+                    out.append(it)
+                else:
+                    changed = True
+                    out.extend(pieces)
+        if changed:
+            self.items = out
+            self._layer = None
+            self.update()
+
     def _change_width(self, delta: float) -> None:
+        if self.eraser is not None and self.text_item is None:
+            self.eraser_radius = max(4.0, min(80.0, self.eraser_radius + delta * 3))
+            self._update_cursor()
+            return
         if self.text_item is not None:
             self.text_item.font_size = max(10.0, min(200.0, self.text_item.font_size + delta * 2))
             self.font_size = self.text_item.font_size
@@ -387,6 +461,7 @@ class Overlay(QWidget):
     # Dibujo
     # ===================================================================== #
     def _add_item(self, item: Item) -> None:
+        self.history.append(list(self.items))
         self.items.append(item)
         layer = self._layer_pixmap()  # crea la capa si no existe
         p = QPainter(layer)
@@ -413,6 +488,11 @@ class Overlay(QWidget):
             self._enter_draw()
         if self.text_item is not None:
             self._start_text(pos)
+            return
+        if self.eraser is not None:
+            self._erase_before = list(self.items)
+            self._erase_last = QPointF(pos)
+            self._erase(pos, pos)
             return
         mods = e.modifiers()
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
@@ -441,6 +521,10 @@ class Overlay(QWidget):
             self._bg_cache = None
             self.update()
             return
+        if self._erase_last is not None:
+            self._erase(self._erase_last, pos)
+            self._erase_last = QPointF(pos)
+            return
         if self.current is None:
             return
         if self.current.kind == "pen":
@@ -452,6 +536,12 @@ class Overlay(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton and self._erase_last is not None:
+            # Toda la pasada del borrador es un solo paso de Ctrl+Z.
+            if self._erase_before is not None and self._erase_before != self.items:
+                self.history.append(self._erase_before)
+            self._erase_before = self._erase_last = None
+            return
         if e.button() != Qt.MouseButton.LeftButton or self.current is None:
             return
         item, self.current = self.current, None
@@ -509,8 +599,13 @@ class Overlay(QWidget):
             self._save()
         elif ctrl:
             return
+        elif letter == "B":
+            self._enter_draw()
+            want = "segment" if shift else "stroke"
+            self._set_eraser(None if self.eraser == want else want)
         elif letter in PALETTE:
             self._enter_draw()
+            self.eraser = None
             self.color_key = letter
             self._highlight = shift
             self._update_cursor()
@@ -524,11 +619,14 @@ class Overlay(QWidget):
             self._update_cursor()
             self.update()
         elif letter == "E":
-            self.items.clear()
+            if self.items:
+                self.history.append(list(self.items))
+            self.items = []
             self._layer = None
             self.update()
         elif letter == "T":
             self._enter_draw()
+            self.eraser = None
             self._start_text(QPointF(self.mapFromGlobal(QCursor.pos())))
         else:
             super().keyPressEvent(e)
@@ -545,8 +643,8 @@ class Overlay(QWidget):
             self._layer = None
 
     def _undo(self) -> None:
-        if self.items:
-            self.items.pop()
+        if self.history:
+            self.items = self.history.pop()
             self._layer = None
             self.update()
 

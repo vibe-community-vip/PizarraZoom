@@ -15,13 +15,14 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 # --------------------------------------------------------------------------- #
 # Paleta (estilo Miro: colores suaves, nada de rojo puro)
 # Tecla -> (nombre, color). Shift + tecla = resaltador del mismo color.
+# B no es un color: es el borrador (B línea completa, Shift+B goma).
 # --------------------------------------------------------------------------- #
 PALETTE = {
     "R": ("coral", "#FF6B6B"),
     "O": ("ámbar", "#FFB547"),
     "Y": ("ámbar", "#FFB547"),
     "G": ("menta", "#34D8A0"),
-    "B": ("azul", "#4D9DFF"),
+    "A": ("azul", "#4D9DFF"),   # en ZoomIt el azul es B; aquí B es el borrador
     "P": ("violeta", "#A47CFF"),
     "N": ("neutro", None),  # blanco sobre fondos oscuros, grafito sobre la pizarra clara
 }
