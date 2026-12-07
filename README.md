@@ -1,22 +1,39 @@
-# Pizarra Zoom
+<p align="center">
+  <img src="docs/icono.png" width="112" alt="Pizarra Zoom">
+</p>
 
-Zoom y pizarra para presentar en pantalla, en **Windows**. Es lo mismo que hace
-**ZoomIt** (acercar la pantalla, congelarla, dibujar y escribir encima), con los
-mismos atajos, pero con una cara de 2026: colores suaves, sombra debajo de cada
-trazo, tipografía moderna y una pizarra gris con cuadrícula de puntos, al estilo
-de Miro.
+<h1 align="center">Pizarra Zoom</h1>
+
+<p align="center">
+  <b>Haz zoom, congela la pantalla y dibuja encima, con un estilo moderno.</b><br>
+  Los mismos atajos de ZoomIt, ahora con colores suaves, sombras y una pizarra con puntitos al estilo de Miro.
+</p>
+
+<p align="center">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-4D9DFF">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-34D8A0">
+  <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-A47CFF">
+  <a href="https://www.skool.com/vibe-community-vip"><img alt="Vibe Community VIP" src="https://img.shields.io/badge/comunidad-Vibe%20Community%20VIP-FF6B6B"></a>
+</p>
 
 ![Pizarra oscura (tecla K)](docs/pizarra-oscura.png)
+
+Ideal para **clases, lives, videos de YouTube y llamadas**: explicas un diagrama,
+señalas algo de la pantalla o haces zoom a un detalle sin salir de lo que estás
+mostrando. Todo corre en tu computadora, sin cuenta ni suscripción.
 
 Este proyecto es **código fuente editable a propósito**, no un instalador cerrado.
 Está pensado para que lo ajustes a tu gusto, a mano o pidiéndole los cambios a un
 agente de código como Claude Code (ver más abajo).
 
-## Comunidad
+## 🚀 Únete a la comunidad
 
-Creado por la comunidad **[Vibe Community VIP](https://www.skool.com/vibe-community-vip)**.
-Allí consigues más información, guías, soporte y novedades sobre este y otros
-proyectos.
+Pizarra Zoom nace en **[Vibe Community VIP](https://www.skool.com/vibe-community-vip)**,
+la comunidad donde construimos herramientas como esta (y como
+[WhisperFlow](https://github.com/vibe-community-vip/WhisperFlow)) con IA y Claude Code.
+Allí encuentras clases, guías paso a paso, soporte y las novedades de cada proyecto.
+
+**👉 [Únete a Vibe Community VIP](https://www.skool.com/vibe-community-vip)**
 
 ## Antes y después
 
@@ -147,6 +164,24 @@ pila cambia porque el trabajo es otro: dibujar bonito y rápido en pantalla.
   atajo, para que abrir sea inmediato.
 - Sigue siendo Python: cualquiera puede leerlo y cambiarlo con Claude Code.
 
+## 🍎🐧 Se buscan versiones para Mac y Linux
+
+Por ahora Pizarra Zoom solo corre en Windows. **Si quieres hacer la versión para
+Mac o Linux, eres más que bienvenido.** La mayor parte ya sirve tal cual: el
+dibujo, las pizarras, el texto, el borrador y el zoom están hechos con Qt, que
+funciona en los tres sistemas. Lo que hay que adaptar son tres piezas:
+
+| Archivo | Qué usa hoy en Windows | Qué haría falta |
+|---|---|---|
+| `pizarra/hotkeys.py` | `RegisterHotKey` para los atajos globales | En Mac, `Carbon RegisterEventHotKey` o `pynput`; en Linux (X11), `XGrabKey` o `pynput` |
+| `pizarra/livezoom.py` | API de Lupa de Windows para el zoom en vivo | En Mac, la API de accesibilidad o una captura continua; en Linux, una captura continua |
+| `install_startup.py` / `setup.ps1` | Acceso directo en la carpeta de Inicio | `LaunchAgent` en Mac, `.desktop` de autostart en Linux, y un `install.sh` |
+
+Si te animas, abre un *issue* para avisar que lo estás haciendo y después manda tu
+*pull request*. Puedes coordinarte con los demás en la
+[comunidad](https://www.skool.com/vibe-community-vip). El `CLAUDE.md` explica
+cómo está armado todo, así que Claude Code te puede ayudar desde el primer minuto.
+
 ## Editar este proyecto con un agente de código (Claude Code, etc.)
 
 La carpeta incluye un `CLAUDE.md` con el contexto técnico (qué hace cada archivo,
@@ -157,7 +192,8 @@ herramienta nueva.
 ## Estado y limitaciones
 
 - Probado en Windows 11 con dos monitores (100 % y 125 % de escala).
-- Solo Windows: los atajos y el zoom en vivo usan APIs de Windows.
+- Solo Windows por ahora: los atajos y el zoom en vivo usan APIs de Windows (ver
+  [Se buscan versiones para Mac y Linux](#-se-buscan-versiones-para-mac-y-linux)).
 - El zoom en vivo (`Alt+5`) usa la Lupa de Windows, que amplía todo el escritorio
   a la vez: el monitor donde está el mouse muestra su zona ampliada y el otro
   monitor muestra lo que sigue. Es normal.
@@ -166,4 +202,11 @@ herramienta nueva.
 
 ## Licencia
 
-[MIT](LICENSE).
+[MIT](LICENSE): úsalo, cámbialo y compártelo.
+
+---
+
+<p align="center">
+  Hecho con 🖍️ por <a href="https://www.skool.com/vibe-community-vip">Vibe Community VIP</a>.<br>
+  ¿Te sirvió? <a href="https://www.skool.com/vibe-community-vip"><b>Únete a la comunidad</b></a> y cuéntanos qué dibujaste.
+</p>
