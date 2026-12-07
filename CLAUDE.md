@@ -64,7 +64,7 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
 
 ## Cómo probar cambios
 
-- Borrador y deshacer: `.env\Scripts\python.exe scripts\prueba_borrador.py`
+- Borrador y deshacer: `.envScriptspython.exe scriptsprueba_borrador.py`
   (no muestra ventanas; termina en `TODO BIEN`).
 
 - Estilo: `.\venv\Scripts\python.exe scripts\capturas_demo.py` regenera `docs/*.png`
