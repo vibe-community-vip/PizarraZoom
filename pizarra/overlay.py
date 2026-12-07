@@ -1,0 +1,586 @@
+# -*- coding: utf-8 -*-
+"""La ventana que cubre la pantalla: zoom, dibujo, texto y pizarras.
+
+Estados:
+- "zoom": la captura ampliada sigue al mouse (Alt+1). Rueda o flechas cambian
+  el nivel. Un clic (o cualquier tecla de dibujo) fija el encuadre y pasa a dibujo.
+- "draw": se dibuja encima del encuadre fijo (Alt+2 entra directo aquí, sin zoom).
+- Con un texto abierto (tecla T), lo que tecleas va al texto hasta Esc.
+
+Coordenadas: todo se guarda en píxeles lógicos de la ventana; Qt multiplica por
+el DPI del monitor al pintar, así que se ve nítido en pantallas al 125 % o 150 %.
+"""
+from __future__ import annotations
+
+import ctypes
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QCursor, QFontMetricsF, QGuiApplication, QKeyEvent,
+                           QPainter, QPen, QPixmap)
+from PySide6.QtWidgets import QWidget
+
+from .config import NEUTRAL_ON_DARK, NEUTRAL_ON_LIGHT, PALETTE, Config
+from .drawing import Item, make_font, paint_board, paint_item, snap
+
+ZOOM_STEP = 1.25
+ZOOM_MIN, ZOOM_MAX = 1.0, 16.0
+ANIM_IN_MS = 190
+ANIM_OUT_MS = 240
+
+
+def _ease_out(t: float) -> float:
+    return 1 - (1 - t) ** 3
+
+
+class Overlay(QWidget):
+    closed = Signal()
+    toast = Signal(str)
+
+    def __init__(self, cfg: Config) -> None:
+        flags = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                 | Qt.WindowType.Tool | Qt.WindowType.NoDropShadowWindowHint)
+        super().__init__(None, flags)
+        self.cfg = cfg
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, False)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setWindowTitle("Pizarra Zoom")
+        self.winId()  # crea la ventana nativa ya, para que el primer atajo no tarde
+
+        self.shot: QPixmap | None = None
+        self.mode = "draw"
+        self.zoom = 1.0           # nivel que se ve ahora (animado)
+        self.zoom_target = 1.0
+        self.anchor = QPointF()   # punto que queda fijo al hacer zoom
+        self.board: str | None = None
+        self.items: list[Item] = []
+        self.current: Item | None = None
+        self.text_item: Item | None = None
+        self.color_key = cfg.pen_color
+        self.pen_width = cfg.pen_width
+        self.font_size = cfg.font_size
+        self.tab_down = False
+        self._highlight = False
+        self._entry_click = False
+        self.closing = False
+        self._close_composite: QPixmap | None = None
+        self._close_from = 1.0
+
+        self._bg_cache: QPixmap | None = None
+        self._layer: QPixmap | None = None
+
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(8)
+        self._anim_timer.timeout.connect(self._anim_tick)
+        self._anim_clock = QElapsedTimer()
+        self._anim_from = 1.0
+        self._anim_to = 1.0
+        self._anim_ms = ANIM_IN_MS
+
+        self._caret_on = True
+        self._caret = QTimer(self)
+        self._caret.setInterval(530)
+        self._caret.timeout.connect(self._blink)
+
+    # ===================================================================== #
+    # Abrir / cerrar
+    # ===================================================================== #
+    def open(self, screen, shot: QPixmap, mode: str, cursor_local: QPointF) -> None:
+        self.shot = shot
+        self.mode = mode
+        self.items.clear()
+        self.current = None
+        self.text_item = None
+        self.board = None
+        self.closing = False
+        self._close_composite = None
+        self.anchor = QPointF(cursor_local)
+        self.color_key = self.cfg.pen_color
+        self.pen_width = self.cfg.pen_width
+        self.font_size = self.cfg.font_size
+        self.tab_down = False
+        self._highlight = False
+
+        geo = screen.geometry()
+        if self.screen() is not screen:
+            self.setScreen(screen)
+        self.setGeometry(geo)
+        self._layer = None
+        self._bg_cache = None
+
+        if mode == "zoom":
+            self.zoom_target = self.cfg.zoom_level
+            if self.cfg.animate:
+                self.zoom = 1.0
+                self._start_anim(1.0, self.zoom_target, ANIM_IN_MS)
+            else:
+                self.zoom = self.zoom_target
+        else:
+            self.zoom = self.zoom_target = 1.0
+        self._update_cursor()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        _force_foreground(int(self.winId()))
+        self.setFocus()
+
+    def request_close(self) -> None:
+        if not self.isVisible() or self.closing:
+            return
+        self._commit_text()
+        if self.cfg.animate and self.zoom > 1.01 and self.board is None:
+            # Zoom-out tipo telescopio: la imagen (con lo dibujado) se encoge
+            # hasta volver a su lugar en la pantalla real.
+            self._close_composite = self.grab()
+            self._close_from = self.zoom
+            self.closing = True
+            self._start_anim(self.zoom, 1.0, ANIM_OUT_MS)
+        else:
+            self._finish_close()
+
+    def _finish_close(self) -> None:
+        self._anim_timer.stop()
+        self._caret.stop()
+        self.hide()
+        self.closing = False
+        self.shot = None
+        self._bg_cache = self._layer = self._close_composite = None
+        self.items.clear()
+        self.closed.emit()
+
+    # ===================================================================== #
+    # Animación de zoom
+    # ===================================================================== #
+    def _start_anim(self, start: float, end: float, ms: int) -> None:
+        self._anim_from, self._anim_to, self._anim_ms = start, end, ms
+        self._anim_clock.start()
+        self._anim_timer.start()
+
+    def _anim_tick(self) -> None:
+        t = min(1.0, self._anim_clock.elapsed() / self._anim_ms)
+        self.zoom = self._anim_from + (self._anim_to - self._anim_from) * _ease_out(t)
+        self._bg_cache = None
+        self.update()
+        if t >= 1.0:
+            self._anim_timer.stop()
+            if self.closing:
+                self._finish_close()
+
+    def _set_zoom_target(self, value: float) -> None:
+        value = max(ZOOM_MIN, min(ZOOM_MAX, value))
+        if abs(value - self.zoom_target) < 1e-3:
+            return
+        self.zoom_target = value
+        if self.cfg.animate:
+            self._start_anim(self.zoom, value, 140)
+        else:
+            self.zoom = value
+            self._bg_cache = None
+            self.update()
+
+    def src_rect(self, zoom: float) -> QRectF:
+        """Qué parte de la captura se ve con este zoom.
+
+        El punto bajo el cursor queda bajo el cursor (como ZoomIt): al mover el
+        mouse hacia un borde se llega exactamente al borde de la pantalla.
+        """
+        w, h = self.width(), self.height()
+        k = 1 - 1 / zoom
+        return QRectF(self.anchor.x() * k, self.anchor.y() * k, w / zoom, h / zoom)
+
+    # ===================================================================== #
+    # Pintado
+    # ===================================================================== #
+    def _background(self) -> QPixmap:
+        if self._bg_cache is not None:
+            return self._bg_cache
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        p = QPainter(pm)
+        rect = QRectF(self.rect())
+        if self.board:
+            paint_board(p, rect, self.board, self.cfg.grid_spacing)
+        elif self.shot is not None:
+            sd = self.shot.devicePixelRatio()
+            src = self.src_rect(self.zoom)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom > 1.001)
+            p.drawPixmap(rect, self.shot, QRectF(src.x() * sd, src.y() * sd,
+                                                 src.width() * sd, src.height() * sd))
+        p.end()
+        self._bg_cache = pm
+        return pm
+
+    def _layer_pixmap(self) -> QPixmap:
+        if self._layer is None:
+            dpr = self.devicePixelRatioF()
+            pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            for it in self.items:
+                paint_item(p, it, self.cfg.shadow)
+            p.end()
+            self._layer = pm
+        return self._layer
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        if self.closing and self._close_composite is not None:
+            self._paint_telescope(p)
+            return
+        p.drawPixmap(0, 0, self._background())
+        if self.items:
+            p.drawPixmap(0, 0, self._layer_pixmap())
+        if self.current is not None:
+            paint_item(p, self.current, self.cfg.shadow)
+        if self.text_item is not None:
+            paint_item(p, self.text_item, self.cfg.shadow)
+            self._paint_caret(p)
+        p.end()
+
+    def _paint_telescope(self, p: QPainter) -> None:
+        z = self.zoom
+        sd = self.shot.devicePixelRatio()
+        src = self.src_rect(z)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        p.drawPixmap(QRectF(self.rect()), self.shot,
+                     QRectF(src.x() * sd, src.y() * sd, src.width() * sd, src.height() * sd))
+        # El encuadre que se veía al cerrar, ubicado donde cae con el zoom actual.
+        src0 = self.src_rect(self._close_from)
+        a = self.anchor
+
+        def to_view(x: float, y: float) -> QPointF:
+            return QPointF((x - a.x()) * z + a.x(), (y - a.y()) * z + a.y())
+
+        target = QRectF(to_view(src0.left(), src0.top()), to_view(src0.right(), src0.bottom()))
+        p.drawPixmap(target, self._close_composite, QRectF(self._close_composite.rect()))
+
+    def _paint_caret(self, p: QPainter) -> None:
+        if not self._caret_on:
+            return
+        it = self.text_item
+        fm = QFontMetricsF(make_font(it.font_family, it.font_size))
+        lines = it.text.split("\n")
+        x = it.points[0].x() + fm.horizontalAdvance(lines[-1]) + 3
+        y = it.points[0].y() + (len(lines) - 1) * fm.lineSpacing()
+        pen = QPen(it.color, max(2.0, it.font_size / 14))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(pen)
+        p.drawLine(QPointF(x, y + fm.ascent() * 0.12), QPointF(x, y + fm.ascent() + fm.descent() * 0.6))
+
+    def _blink(self) -> None:
+        self._caret_on = not self._caret_on
+        if self.text_item is not None:
+            self.update()
+
+    # ===================================================================== #
+    # Colores, grosor, cursor
+    # ===================================================================== #
+    def _color(self) -> QColor:
+        name, hexcolor = PALETTE[self.color_key]
+        if hexcolor is None:  # neutro
+            hexcolor = NEUTRAL_ON_LIGHT if self.board == "light" else NEUTRAL_ON_DARK
+        return QColor(hexcolor)
+
+    def _update_cursor(self) -> None:
+        if self.mode == "zoom":
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            return
+        if self.text_item is not None:
+            self.setCursor(Qt.CursorShape.IBeamCursor)
+            return
+        dpr = self.devicePixelRatioF() or 1.0
+        d = max(12.0, self.pen_width + 8)
+        pm = QPixmap(round((d + 4) * dpr), round((d + 4) * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        c = (d + 4) / 2
+        p.setPen(QPen(QColor(0, 0, 0, 110), 3.2))
+        p.drawEllipse(QPointF(c, c), d / 2, d / 2)
+        p.setPen(QPen(self._color(), 1.8))
+        p.drawEllipse(QPointF(c, c), d / 2, d / 2)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self._color())
+        p.drawEllipse(QPointF(c, c), 1.6, 1.6)
+        p.end()
+        self.setCursor(QCursor(pm, round(c), round(c)))
+
+    def _change_width(self, delta: float) -> None:
+        if self.text_item is not None:
+            self.text_item.font_size = max(10.0, min(200.0, self.text_item.font_size + delta * 2))
+            self.font_size = self.text_item.font_size
+        else:
+            self.pen_width = max(1.0, min(40.0, self.pen_width + delta))
+            self._update_cursor()
+        self.update()
+
+    def _enter_draw(self) -> None:
+        if self.mode == "draw":
+            return
+        self.mode = "draw"
+        self._anim_timer.stop()
+        self.zoom = self.zoom_target
+        self._bg_cache = None
+        self._update_cursor()
+        self.update()
+
+    # ===================================================================== #
+    # Texto
+    # ===================================================================== #
+    def _start_text(self, pos: QPointF) -> None:
+        self._commit_text()
+        fm = QFontMetricsF(make_font(self.cfg.font_family, self.font_size))
+        top_left = QPointF(pos.x(), pos.y() - fm.ascent() * 0.62)
+        self.text_item = Item("text", self._color(), self.pen_width, [top_left],
+                              font_size=self.font_size, font_family=self.cfg.font_family,
+                              neutral=PALETTE[self.color_key][1] is None)
+        self._caret_on = True
+        self._caret.start()
+        self._update_cursor()
+        self.update()
+
+    def _commit_text(self) -> None:
+        if self.text_item is None:
+            return
+        it, self.text_item = self.text_item, None
+        self._caret.stop()
+        if it.text.strip():
+            self._add_item(it)
+        self._update_cursor()
+        self.update()
+
+    def _text_key(self, e: QKeyEvent) -> bool:
+        it = self.text_item
+        key, mods = e.key(), e.modifiers()
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        if key == Qt.Key.Key_Escape:
+            self._commit_text()
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            it.text += "\n"
+        elif key == Qt.Key.Key_Backspace:
+            it.text = it.text[:-1]
+        elif ctrl and key == Qt.Key.Key_V:
+            it.text += QGuiApplication.clipboard().text()
+        elif ctrl and key == Qt.Key.Key_Z:
+            self.text_item = None
+            self._caret.stop()
+            self._update_cursor()
+        elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self._change_width(1 if key == Qt.Key.Key_Up else -1)
+        elif e.text() and e.text().isprintable() and not ctrl:
+            it.text += e.text()
+        else:
+            return False
+        self._caret_on = True
+        self.update()
+        return True
+
+    # ===================================================================== #
+    # Dibujo
+    # ===================================================================== #
+    def _add_item(self, item: Item) -> None:
+        self.items.append(item)
+        layer = self._layer_pixmap()  # crea la capa si no existe
+        p = QPainter(layer)
+        paint_item(p, item, self.cfg.shadow)
+        p.end()
+
+    def _maybe_snap(self, pt: QPointF, kind: str) -> QPointF:
+        if self.board and self.cfg.snap_to_grid and kind in ("line", "rect", "ellipse", "arrow"):
+            return snap(pt, self.cfg.grid_spacing)
+        return pt
+
+    def mousePressEvent(self, e) -> None:
+        if self.closing:
+            return
+        if e.button() == Qt.MouseButton.RightButton:
+            self.request_close()
+            return
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        pos = e.position()
+        self._entry_click = self.mode == "zoom"
+        if self.mode == "zoom":
+            self.anchor = QPointF(pos)
+            self._enter_draw()
+        if self.text_item is not None:
+            self._start_text(pos)
+            return
+        mods = e.modifiers()
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        if ctrl and shift:
+            kind = "arrow"
+        elif ctrl:
+            kind = "rect"
+        elif shift:
+            kind = "line"
+        elif self.tab_down:
+            kind = "ellipse"
+        else:
+            kind = "pen"
+        start = self._maybe_snap(pos, kind)
+        self.current = Item(kind, self._color(), self.pen_width, [start, QPointF(start)]
+                            if kind != "pen" else [start],
+                            highlight=self._highlight and kind == "pen")
+        self.current.neutral = PALETTE[self.color_key][1] is None
+        self.update()
+
+    def mouseMoveEvent(self, e) -> None:
+        pos = e.position()
+        if self.mode == "zoom" and not self.closing:
+            self.anchor = QPointF(pos)
+            self._bg_cache = None
+            self.update()
+            return
+        if self.current is None:
+            return
+        if self.current.kind == "pen":
+            last = self.current.points[-1]
+            if (pos - last).manhattanLength() >= 1.2:
+                self.current.points.append(QPointF(pos))
+        else:
+            self.current.points[-1] = self._maybe_snap(pos, self.current.kind)
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        if e.button() != Qt.MouseButton.LeftButton or self.current is None:
+            return
+        item, self.current = self.current, None
+        if self._entry_click and item.kind == "pen" and len(item.points) < 3:
+            self.update()  # el clic que fija el zoom no deja un punto
+            return
+        if item.kind == "pen" or (item.points[0] - item.points[-1]).manhattanLength() > 2:
+            self._add_item(item)
+        self.update()
+
+    def wheelEvent(self, e) -> None:
+        steps = e.angleDelta().y() / 120
+        if not steps:
+            return
+        if self.mode == "zoom":
+            self._set_zoom_target(self.zoom_target * (ZOOM_STEP ** steps))
+        else:
+            self._change_width(steps)
+
+    # ===================================================================== #
+    # Teclado
+    # ===================================================================== #
+    def event(self, e) -> bool:
+        # Tab se usa para la elipse: hay que atraparla antes de que Qt la use
+        # para mover el foco.
+        if e.type() == e.Type.KeyPress and e.key() == Qt.Key.Key_Tab:
+            self.tab_down = True
+            return True
+        if e.type() == e.Type.KeyRelease and e.key() == Qt.Key.Key_Tab:
+            self.tab_down = False
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:
+        if self.closing:
+            return
+        if self.text_item is not None and self._text_key(e):
+            return
+        key, mods = e.key(), e.modifiers()
+        ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        letter = chr(key) if Qt.Key.Key_A <= key <= Qt.Key.Key_Z else ""
+
+        if key == Qt.Key.Key_Escape:
+            self.request_close()
+        elif self.mode == "zoom" and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self._set_zoom_target(self.zoom_target * (ZOOM_STEP if key == Qt.Key.Key_Up else 1 / ZOOM_STEP))
+        elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            self._change_width(1 if key == Qt.Key.Key_Up else -1)
+        elif ctrl and letter == "Z":
+            self._undo()
+        elif ctrl and letter == "C":
+            self._copy()
+        elif ctrl and letter == "S":
+            self._save()
+        elif ctrl:
+            return
+        elif letter in PALETTE:
+            self._enter_draw()
+            self.color_key = letter
+            self._highlight = shift
+            self._update_cursor()
+            self.toast.emit(f"{PALETTE[letter][0]}{' (resaltador)' if shift else ''}")
+        elif letter == "K" or letter == "W":
+            self._enter_draw()
+            want = "dark" if letter == "K" else "light"
+            self.board = None if self.board == want else want
+            self._bg_cache = None
+            self._recolor_neutral()
+            self._update_cursor()
+            self.update()
+        elif letter == "E":
+            self.items.clear()
+            self._layer = None
+            self.update()
+        elif letter == "T":
+            self._enter_draw()
+            self._start_text(QPointF(self.mapFromGlobal(QCursor.pos())))
+        else:
+            super().keyPressEvent(e)
+
+    def _recolor_neutral(self) -> None:
+        """La tinta neutra sigue al fondo: blanca en oscuro, grafito en la pizarra clara."""
+        color = QColor(NEUTRAL_ON_LIGHT if self.board == "light" else NEUTRAL_ON_DARK)
+        changed = False
+        for it in self.items + [x for x in (self.text_item,) if x is not None]:
+            if it.neutral:
+                it.color = color
+                changed = True
+        if changed:
+            self._layer = None
+
+    def _undo(self) -> None:
+        if self.items:
+            self.items.pop()
+            self._layer = None
+            self.update()
+
+    # ===================================================================== #
+    # Copiar / guardar lo que se ve
+    # ===================================================================== #
+    def _snapshot(self) -> QPixmap:
+        caret, self._caret_on = self._caret_on, False
+        pm = self.grab()
+        self._caret_on = caret
+        return pm
+
+    def _copy(self) -> None:
+        QGuiApplication.clipboard().setPixmap(self._snapshot())
+        self.toast.emit("Copiado al portapapeles")
+
+    def _save(self) -> None:
+        folder = self.cfg.screenshots_path
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"pizarra-{datetime.now():%Y%m%d-%H%M%S}.png"
+        self._snapshot().save(str(path), "PNG")
+        self.toast.emit(f"Guardado: {path.name}")
+
+
+def _force_foreground(hwnd: int) -> None:
+    """Pone la ventana al frente con foco de teclado.
+
+    Windows deja hacerlo porque acabamos de recibir el atajo, pero a veces la
+    ventana queda detrás de una app en pantalla completa; esto lo resuelve.
+    """
+    try:
+        user32 = ctypes.windll.user32
+        user32.SetForegroundWindow(hwnd)
+        user32.SetActiveWindow(hwnd)
+        user32.SetFocus(hwnd)
+    except Exception:
+        pass

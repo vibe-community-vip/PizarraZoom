@@ -1,0 +1,66 @@
+# Pizarra Zoom — contexto para agentes de código
+
+Versión moderna de ZoomIt (Sysinternals) para Windows: zoom de pantalla, dibujo y
+texto encima, pizarras con cuadrícula de puntos. Se comparte con la comunidad Vibe
+Community VIP (repo `vibe-community-vip/PizarraZoom`). Responde siempre en español.
+
+## Origen y prioridades
+
+Nació para reemplazar el ZoomIt de Kevin en videos y lives (Alt+1 zoom, Alt+2
+dibujar, Alt+5 zoom en vivo, pluma 4, ajustar a cuadrícula). La queja era solo
+visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
+
+1. **Los atajos y el comportamiento de ZoomIt no se cambian** sin pedirlo: la gente
+   los tiene en la memoria muscular.
+2. **Lo visual sí se cuida**: paleta suave, sombra, tipografía, pizarra gris con puntos.
+3. **Cero latencia al pulsar el atajo**: nada pesado en el camino de `open()`.
+
+## Arquitectura (`pizarra/`)
+
+| Archivo | Qué hace |
+|---|---|
+| `app.py` | `QApplication`, bandeja, instancia única (mutex), enrutado de atajos. |
+| `hotkeys.py` | `RegisterHotKey` en un hilo con bucle de mensajes propio; emite `triggered(nombre)` al hilo de Qt. `register()` devuelve si Windows aceptó el atajo. |
+| `overlay.py` | Ventana a pantalla completa (sin marco, siempre encima). Estados `zoom` (encuadre sigue al mouse) y `draw`. Texto, pizarras, deshacer, copiar/guardar, animaciones. |
+| `drawing.py` | `Item` (trazo, figura o texto), cómo se pinta con sombra, fuente, pizarra con puntos y ajuste a la cuadrícula. Todo lo estético está aquí. |
+| `livezoom.py` | Zoom en vivo con `Magnification.dll` (`MagSetFullscreenTransform`). |
+| `config.py` | Paleta, colores de pizarras y lectura del `.env` (`PIZARRA_*`). |
+| `icon.py` | Ícono de la bandeja dibujado en código. |
+
+## Decisiones no obvias
+
+- **DPI:** `HighDpiScaleFactorRoundingPolicy.PassThrough` en `main()`. Todo se
+  guarda en píxeles lógicos; la captura (`QScreen.grabWindow(0)`) viene en píxeles
+  físicos con su `devicePixelRatio`, por eso `src_rect` se multiplica por `sd` al
+  pintar. Probado con un monitor al 100 % y otro al 125 %.
+- **Encuadre del zoom:** `src = anchor * (1 - 1/zoom)`. El punto bajo el cursor
+  queda bajo el cursor (como ZoomIt) y el borde de la pantalla se alcanza llevando
+  el mouse al borde. La salida "telescopio" usa la misma fórmula con `zoom → 1`.
+- **Zoom en vivo:** la transformación de la Lupa es de **todo el escritorio**
+  (medido: el píxel `s` muestra `offset + s/zoom`). Con `offset = cursor * (1 - 1/zoom)`
+  en coordenadas absolutas, el punto bajo el cursor es el real (los clics caen bien
+  sin `MagSetInputTransform`, que exigiría UIAccess) y el monitor del cursor nunca
+  muestra nada fuera de sí. Un cálculo relativo al monitor mostraba el contenido de
+  otro monitor.
+- **Sombra:** varias pasadas del mismo trazo, más anchas y transparentes, hacia
+  abajo (`SHADOW_PASSES`). Un blur real sería demasiado caro a cada movimiento. El
+  texto usa pasadas más cortas (`TEXT_SHADOW_PASSES`) porque con las de los trazos
+  se veía borroso sobre la pizarra clara.
+- **Rendimiento:** fondo (`_bg_cache`) y trazos terminados (`_layer`) se cachean
+  como pixmaps; por cada movimiento solo se repinta el trazo en curso. Deshacer o
+  cambiar de pizarra reconstruye la capa.
+- **Tab** se atrapa en `event()` (antes de que Qt la use para mover el foco).
+- **El clic que fija el zoom** no deja un punto (`_entry_click`).
+- **Tinta neutra (`N`)** guarda `neutral=True` y cambia de color al cambiar de pizarra.
+- **Atajos temporales** (`Esc`, `Ctrl+Arriba/Abajo`) se registran solo mientras el
+  zoom en vivo está activo; si no, robarían esas teclas a todo el sistema.
+
+## Cómo probar cambios
+
+- Estilo: `.\venv\Scripts\python.exe scripts\capturas_demo.py` regenera `docs/*.png`
+  con el código real de pintado. Míralas antes de dar un cambio visual por bueno.
+- App: `.\venv\Scripts\python.exe pizarra_zoom.py` (con consola). Cierra ZoomIt
+  antes, o cambia los atajos en `.env`; la consola dice si algún atajo falló.
+- Para probar con entrada sintética (SendInput/keybd_event) hay que hacer el
+  proceso consciente del DPI (`SetProcessDpiAwareness(2)`), o las coordenadas del
+  segundo monitor salen mal.

@@ -1,0 +1,5 @@
+# Interfaz, dibujo con antialias, DPI alto y bandeja del sistema.
+PySide6>=6.7
+# Acceso directo de arranque con Windows (install_startup.py).
+pywin32>=306
+winshell>=0.6

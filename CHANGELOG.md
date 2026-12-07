@@ -1,0 +1,35 @@
+# Changelog
+
+Todos los cambios notables de **Pizarra Zoom** se documentan en este archivo.
+
+El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
+y este proyecto se rige por [Versionado Semántico](https://semver.org/lang/es/).
+
+## [0.1.0] - 2026-12-07
+
+Primera versión: lo que hace ZoomIt en el día a día, con estilo moderno.
+
+### Agregado
+- **Zoom (`Alt+1`)** con entrada animada, encuadre que sigue al mouse, rueda o
+  flechas para el nivel, clic para fijar y dibujar, y salida tipo telescopio que
+  encoge lo dibujado hasta su lugar real.
+- **Dibujar sin zoom (`Alt+2`)** sobre la pantalla congelada. Dentro del zoom,
+  `Alt+2` fija el encuadre.
+- **Zoom en vivo (`Alt+5`)** con la API de Lupa de Windows: la pantalla sigue viva,
+  `Ctrl+Arriba/Abajo` cambia el nivel y `Esc` sale. El encuadre mantiene el punto
+  real bajo el cursor, así que los clics caen donde se ven.
+- **Pizarras con cuadrícula de puntos:** `K` gris oscuro (`#1E2027`) y `W` gris muy
+  claro (`#F3F3F6`). Las figuras se pegan a los puntos.
+- **Figuras como en ZoomIt:** `Shift` línea, `Ctrl` rectángulo (esquinas
+  redondeadas), `Tab` elipse, `Ctrl+Shift` flecha con punta rellena.
+- **Paleta suave:** coral, ámbar, menta, azul, violeta y una tinta neutra que se
+  vuelve grafito sobre la pizarra clara. `Shift` + color = resaltador.
+- **Sombra suave** bajo trazos y texto, y trazo libre suavizado con curvas.
+- **Texto (`T`)** en Segoe UI Variable seminegrita, con varias líneas, pegar con
+  `Ctrl+V` y tamaño con la rueda.
+- `Ctrl+Z` deshacer, `E` borrar todo, `Ctrl+C` copiar, `Ctrl+S` guardar PNG.
+- Varios monitores y escalas de pantalla (probado con 100 % + 125 %).
+- Ícono en la bandeja con arranque con Windows, carpeta de capturas y acceso al
+  `.env`. Aviso si un atajo ya lo tiene otra app (por ejemplo ZoomIt).
+- `setup.ps1`, `install_startup.py`, `INSTALACION.md` y
+  `scripts/capturas_demo.py` para regenerar las imágenes de muestra.

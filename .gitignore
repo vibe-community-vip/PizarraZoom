@@ -1,0 +1,21 @@
+# Entorno virtual (creado por setup.ps1)
+venv/
+.venv/
+env/
+
+# Configuración local (cada quien la ajusta; la plantilla es .env.example)
+.env
+
+# Bytecode de Python
+__pycache__/
+*.py[cod]
+
+# Logs de depuración
+debug.log
+debug_err.log
+
+# Basura del sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
