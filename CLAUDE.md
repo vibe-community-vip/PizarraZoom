@@ -59,6 +59,18 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
 - **Tab** se atrapa en `event()` (antes de que Qt la use para mover el foco).
 - **El clic que fija el zoom** no deja un punto (`_entry_click`).
 - **Tinta neutra (`N`)** guarda `neutral=True` y cambia de color al cambiar de pizarra.
+- **Rehacer:** `future` guarda lo deshecho; cualquier cambio nuevo (`_push_history`)
+  lo vacía. `Ctrl+Shift+Z` y `Ctrl+Y`.
+- **Memoria:** color, grosor, tamaño de texto y del borrador se guardan con
+  `QSettings` (HKCU\Software\Pizarra Zoom) al cerrar, y `open()` ya no los
+  reinicia. Solo con `Overlay(cfg, remember=True)` (lo usa `app.py`); las pruebas
+  no tocan el registro.
+- **Flecha curva:** `Alt` durante el arrastre inserta un vértice en `points`
+  (`[inicio, vértices..., fin]`). Con más de 2 puntos, línea y flecha se pintan con
+  `_smooth` (Catmull-Rom a Bézier); la punta toma la dirección del último tramo.
+  `nativeEvent` bloquea `SC_KEYMENU` para que soltar Alt no active el menú
+  invisible de la ventana y se coma la siguiente tecla.
+- **Texto:** mientras está vacío sigue al mouse (`mouseMoveEvent`), como ZoomIt.
 - **Atajos temporales** (`Esc`, `Ctrl+Arriba/Abajo`) se registran solo mientras el
   zoom en vivo está activo; si no, robarían esas teclas a todo el sistema.
 
@@ -66,7 +78,7 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
 
 - Borrador y deshacer: `.\venv\Scripts\python.exe scripts\prueba_borrador.py`
   (no muestra ventanas; termina en `TODO BIEN`).
-
+- Rehacer, flecha curva, texto y memoria: `scripts\prueba_novedades.py` (igual).
 - Estilo: `.\venv\Scripts\python.exe scripts\capturas_demo.py` regenera `docs/*.png`
   con el código real de pintado. Míralas antes de dar un cambio visual por bueno.
 - App: `.\venv\Scripts\python.exe pizarra_zoom.py` (con consola). Cierra ZoomIt

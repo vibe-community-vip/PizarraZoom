@@ -16,7 +16,7 @@ import ctypes
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFontMetricsF, QGuiApplication, QKeyEvent,
                            QPainter, QPen, QPixmap)
 from PySide6.QtWidgets import QWidget
@@ -39,7 +39,7 @@ class Overlay(QWidget):
     closed = Signal()
     toast = Signal(str)
 
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, remember: bool = False) -> None:
         flags = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                  | Qt.WindowType.Tool | Qt.WindowType.NoDropShadowWindowHint)
         super().__init__(None, flags)
@@ -70,6 +70,7 @@ class Overlay(QWidget):
         self.eraser: str | None = None   # None | "stroke" (B) | "segment" (Shift+B)
         self.eraser_radius = 14.0
         self.history: list[list[Item]] = []   # fotos de `items` para Ctrl+Z
+        self.future: list[list[Item]] = []    # lo deshecho, para Ctrl+Shift+Z / Ctrl+Y
         self._erase_before: list[Item] | None = None
         self._erase_last: QPointF | None = None
         self.closing = False
@@ -91,6 +92,9 @@ class Overlay(QWidget):
         self._caret = QTimer(self)
         self._caret.setInterval(530)
         self._caret.timeout.connect(self._blink)
+        self.remember = remember
+        if remember:
+            self._load_prefs()
 
     # ===================================================================== #
     # Abrir / cerrar
@@ -105,13 +109,13 @@ class Overlay(QWidget):
         self.closing = False
         self._close_composite = None
         self.anchor = QPointF(cursor_local)
-        self.color_key = self.cfg.pen_color
-        self.pen_width = self.cfg.pen_width
-        self.font_size = self.cfg.font_size
+        # Color, grosor y tamaños NO se reinician: se conservan entre aperturas
+        # (y entre reinicios, ver _save_prefs), igual que en ZoomIt.
         self.tab_down = False
         self._highlight = False
         self.eraser = None
         self.history = []
+        self.future = []
         self._erase_before = self._erase_last = None
 
         geo = screen.geometry()
@@ -159,7 +163,33 @@ class Overlay(QWidget):
         self.shot = None
         self._bg_cache = self._layer = self._close_composite = None
         self.items.clear()
+        if self.remember:
+            self._save_prefs()
         self.closed.emit()
+
+    # Lo que se recuerda entre aperturas y reinicios (registro: HKCU\Software\Pizarra Zoom).
+    def _load_prefs(self) -> None:
+        s = QSettings("Pizarra Zoom", "Pizarra Zoom")
+
+        def num(key: str, default: float, lo: float, hi: float) -> float:
+            try:
+                return max(lo, min(hi, float(s.value(key, default))))
+            except (TypeError, ValueError):
+                return default
+
+        self.pen_width = num("pen_width", self.pen_width, 1.0, 40.0)
+        self.font_size = num("font_size", self.font_size, 10.0, 200.0)
+        self.eraser_radius = num("eraser_radius", self.eraser_radius, 4.0, 80.0)
+        color = str(s.value("color", self.color_key))
+        if color in PALETTE:
+            self.color_key = color
+
+    def _save_prefs(self) -> None:
+        s = QSettings("Pizarra Zoom", "Pizarra Zoom")
+        s.setValue("pen_width", self.pen_width)
+        s.setValue("font_size", self.font_size)
+        s.setValue("eraser_radius", self.eraser_radius)
+        s.setValue("color", self.color_key)
 
     # ===================================================================== #
     # Animación de zoom
@@ -411,15 +441,19 @@ class Overlay(QWidget):
     # ===================================================================== #
     def _start_text(self, pos: QPointF) -> None:
         self._commit_text()
-        fm = QFontMetricsF(make_font(self.cfg.font_family, self.font_size))
-        top_left = QPointF(pos.x(), pos.y() - fm.ascent() * 0.62)
-        self.text_item = Item("text", self._color(), self.pen_width, [top_left],
+        self.text_item = Item("text", self._color(), self.pen_width,
+                              [self._text_origin(pos, self.font_size)],
                               font_size=self.font_size, font_family=self.cfg.font_family,
                               neutral=PALETTE[self.color_key][1] is None)
         self._caret_on = True
         self._caret.start()
         self._update_cursor()
         self.update()
+
+    def _text_origin(self, pos: QPointF, size: float) -> QPointF:
+        """Esquina del texto para que el cursor quede a media altura de la primera línea."""
+        fm = QFontMetricsF(make_font(self.cfg.font_family, size))
+        return QPointF(pos.x(), pos.y() - fm.ascent() * 0.62)
 
     def _commit_text(self) -> None:
         if self.text_item is None:
@@ -443,7 +477,7 @@ class Overlay(QWidget):
             it.text = it.text[:-1]
         elif ctrl and key == Qt.Key.Key_V:
             it.text += QGuiApplication.clipboard().text()
-        elif ctrl and key == Qt.Key.Key_Z:
+        elif ctrl and key == Qt.Key.Key_Z and not mods & Qt.KeyboardModifier.ShiftModifier:
             self.text_item = None
             self._caret.stop()
             self._update_cursor()
@@ -460,13 +494,42 @@ class Overlay(QWidget):
     # ===================================================================== #
     # Dibujo
     # ===================================================================== #
+    def _push_history(self, before: list[Item]) -> None:
+        """Guarda la foto de antes de un cambio. Un cambio nuevo borra lo que se podía rehacer."""
+        self.history.append(before)
+        self.future.clear()
+
     def _add_item(self, item: Item) -> None:
-        self.history.append(list(self.items))
+        self._push_history(list(self.items))
         self.items.append(item)
         layer = self._layer_pixmap()  # crea la capa si no existe
         p = QPainter(layer)
         paint_item(p, item, self.cfg.shadow)
         p.end()
+
+    def _add_vertex(self) -> None:
+        """Alt mientras arrastras una flecha o línea: fija un vértice donde está el
+        mouse y lo que sigue sale curvo, pasando suave por ese punto."""
+        it = self.current
+        if it is None or it.kind not in ("arrow", "line"):
+            return
+        tip = it.points[-1]
+        if (tip - it.points[-2]).manhattanLength() < 6:
+            return  # el mouse no se ha movido desde el último vértice
+        it.points.insert(-1, QPointF(tip))
+        self.update()
+
+    def nativeEvent(self, event_type, message):
+        # Soltar Alt solo hace que Windows active el "menú" invisible de la ventana
+        # y se coma la siguiente tecla. Como Alt aquí agrega vértices, se bloquea.
+        try:
+            from ctypes import wintypes
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message == 0x0112 and (msg.wParam & 0xFFF0) == 0xF100:  # WM_SYSCOMMAND, SC_KEYMENU
+                return True, 0
+        except Exception:
+            pass
+        return super().nativeEvent(event_type, message)
 
     def _maybe_snap(self, pt: QPointF, kind: str) -> QPointF:
         if self.board and self.cfg.snap_to_grid and kind in ("line", "rect", "ellipse", "arrow"):
@@ -525,6 +588,11 @@ class Overlay(QWidget):
             self._erase(self._erase_last, pos)
             self._erase_last = QPointF(pos)
             return
+        if self.text_item is not None and not self.text_item.text:
+            # Como en ZoomIt: mientras no escribas nada, el texto sigue al mouse.
+            self.text_item.points[0] = self._text_origin(pos, self.text_item.font_size)
+            self.update()
+            return
         if self.current is None:
             return
         if self.current.kind == "pen":
@@ -539,7 +607,7 @@ class Overlay(QWidget):
         if e.button() == Qt.MouseButton.LeftButton and self._erase_last is not None:
             # Toda la pasada del borrador es un solo paso de Ctrl+Z.
             if self._erase_before is not None and self._erase_before != self.items:
-                self.history.append(self._erase_before)
+                self._push_history(self._erase_before)
             self._erase_before = self._erase_last = None
             return
         if e.button() != Qt.MouseButton.LeftButton or self.current is None:
@@ -585,12 +653,17 @@ class Overlay(QWidget):
         shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
         letter = chr(key) if Qt.Key.Key_A <= key <= Qt.Key.Key_Z else ""
 
-        if key == Qt.Key.Key_Escape:
+        if key == Qt.Key.Key_Alt:
+            if not e.isAutoRepeat():
+                self._add_vertex()
+        elif key == Qt.Key.Key_Escape:
             self.request_close()
         elif self.mode == "zoom" and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             self._set_zoom_target(self.zoom_target * (ZOOM_STEP if key == Qt.Key.Key_Up else 1 / ZOOM_STEP))
         elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             self._change_width(1 if key == Qt.Key.Key_Up else -1)
+        elif ctrl and (letter == "Y" or (letter == "Z" and shift)):
+            self._redo()
         elif ctrl and letter == "Z":
             self._undo()
         elif ctrl and letter == "C":
@@ -620,7 +693,7 @@ class Overlay(QWidget):
             self.update()
         elif letter == "E":
             if self.items:
-                self.history.append(list(self.items))
+                self._push_history(list(self.items))
             self.items = []
             self._layer = None
             self.update()
@@ -644,7 +717,15 @@ class Overlay(QWidget):
 
     def _undo(self) -> None:
         if self.history:
+            self.future.append(list(self.items))
             self.items = self.history.pop()
+            self._layer = None
+            self.update()
+
+    def _redo(self) -> None:
+        if self.future:
+            self.history.append(list(self.items))
+            self.items = self.future.pop()
             self._layer = None
             self.update()
 

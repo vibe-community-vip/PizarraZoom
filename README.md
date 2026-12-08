@@ -71,14 +71,16 @@ Dentro del modo dibujo:
 | `Ctrl` + arrastrar | Rectángulo |
 | `Tab` + arrastrar | Elipse |
 | `Ctrl+Shift` + arrastrar | Flecha |
+| `Alt` mientras arrastras una flecha o línea | Fija un vértice: lo que sigue sale **curvo** y pasa suave por ese punto (púlsalo varias veces para más curvas) |
 | `R` `O` `G` `A` `P` `N` | Coral, ámbar, menta, azul, violeta, neutro (`Y` también es ámbar) |
 | `Shift` + color | Resaltador de ese color |
 | `B` + arrastrar | **Borrador de línea completa:** borra cada trazo, figura, flecha o texto que toques |
 | `Shift+B` + arrastrar | **Goma:** borra solo el pedazo por donde pasas (las figuras quedan cortadas) |
-| Rueda o `↑` `↓` | Grosor de la pluma, tamaño del borrador o tamaño del texto mientras escribes |
-| `T` | Escribir texto donde está el cursor. `Enter` = nueva línea, `Esc` = terminar |
+| Rueda o `↑` `↓` | Grosor de la pluma, tamaño del borrador o tamaño del texto mientras escribes. Se recuerdan para la próxima vez, igual que el color |
+| `T` | Escribir texto. Hasta que teclees algo, el texto sigue al mouse. `Enter` = nueva línea, `Esc` = terminar |
 | `K` / `W` | Pizarra oscura / clara (otra vez la misma tecla la quita) |
 | `Ctrl+Z` | Deshacer (también lo borrado con `B`, `Shift+B` o `E`) |
+| `Ctrl+Shift+Z` o `Ctrl+Y` | Rehacer |
 | `E` | Borrar todo |
 | `Ctrl+C` / `Ctrl+S` | Copiar lo que se ve / guardarlo como PNG en `Imágenes\Pizarra Zoom` |
 | `Esc` o clic derecho | Salir (con zoom-out tipo telescopio si estabas en zoom) |
@@ -99,6 +101,15 @@ volver a la pluma. Cada pasada se deshace de una sola vez con `Ctrl+Z`.
 Funciona en **varios monitores** (se abre en el que tiene el mouse) y con
 **escalas de pantalla de 125 %, 150 %, etc.**: la captura y los trazos se ven
 nítidos a la resolución real de cada monitor.
+
+### Flechas curvas
+
+Mientras arrastras una flecha (`Ctrl+Shift`) o una línea (`Shift`), pulsa `Alt`
+donde quieras doblarla: ese punto queda fijo y el resto de la flecha sale curvo,
+pasando suave por él. Cada `Alt` agrega otro vértice. La punta sigue la dirección
+de la curva.
+
+![Flechas curvas con Alt](docs/flecha-curva.png)
 
 ![Dibujar sobre la pantalla (Alt+2)](docs/sobre-pantalla.png)
 

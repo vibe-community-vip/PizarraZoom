@@ -32,7 +32,8 @@ class Item:
     kind: str                       # pen | line | rect | ellipse | arrow | text | poly
     color: QColor
     width: float
-    points: list[QPointF] = field(default_factory=list)  # pen: todos; figuras: [inicio, fin]
+    # pen: todos; figuras: [inicio, fin]; línea/flecha con Alt: [inicio, vértices..., fin]
+    points: list[QPointF] = field(default_factory=list)
     text: str = ""
     font_size: float = 30.0
     font_family: str = "Segoe UI Variable Display"
@@ -63,6 +64,22 @@ class Item:
             p.closeSubpath()
             return p
         a, b = pts[0], pts[-1]
+        if self.kind in ("line", "arrow") and len(pts) > 2:
+            # Línea o flecha con vértices (Alt): curva suave que pasa por cada uno.
+            curve = _smooth(pts)
+            if self.kind == "line":
+                return curve
+            head = self._arrow_head()
+            if head is None:
+                return curve
+            base = (head[1] + head[2]) / 2
+            cut_at = max(0.0, curve.length() - head_size(self, curve.length()))
+            n = max(8, int(cut_at / 4))
+            p.moveTo(a)
+            for i in range(1, n + 1):
+                p.lineTo(curve.pointAtPercent(curve.percentAtLength(cut_at * i / n)))
+            p.lineTo(base)
+            return p
         if self.kind == "line":
             p.moveTo(a)
             p.lineTo(b)
@@ -79,12 +96,20 @@ class Item:
 
     def _arrow_head(self) -> QPolygonF | None:
         a, b = self.points[0], self.points[-1]
+        length = math.hypot(b.x() - a.x(), b.y() - a.y())
+        if len(self.points) > 2:
+            # Flecha curva: la punta sigue la dirección del último tramo de la curva.
+            curve = _smooth(self.points)
+            length = curve.length()
+            if length < 1:
+                return None
+            a = curve.pointAtPercent(curve.percentAtLength(max(0.0, length - head_size(self, length))))
         dx, dy = b.x() - a.x(), b.y() - a.y()
-        length = math.hypot(dx, dy)
-        if length < 1:
+        d = math.hypot(dx, dy)
+        if length < 1 or d < 1e-6:
             return None
-        ux, uy = dx / length, dy / length
-        size = min(max(14.0, self.width * 3.6), length * 0.9)
+        ux, uy = dx / d, dy / d
+        size = head_size(self, length)
         half = size * 0.55
         base = QPointF(b.x() - ux * size, b.y() - uy * size)
         return QPolygonF([b,
@@ -115,6 +140,22 @@ class Item:
         if self.kind == "arrow" and self._arrow_head() is not None:
             r = r.united(self._arrow_head().boundingRect())
         return r.adjusted(-pad, -pad, pad, pad)
+
+
+def head_size(item: Item, length: float) -> float:
+    """Largo de la punta de flecha: crece con el grosor, sin pasar del 90 % del trazo."""
+    return min(max(14.0, item.width * 3.6), length * 0.9)
+
+
+def _smooth(pts: list[QPointF]) -> QPainterPath:
+    """Curva suave que pasa por todos los puntos (Catmull-Rom convertida a Bézier)."""
+    path = QPainterPath(pts[0])
+    for i in range(len(pts) - 1):
+        p0 = pts[i - 1] if i > 0 else pts[i]
+        p1, p2 = pts[i], pts[i + 1]
+        p3 = pts[i + 2] if i + 2 < len(pts) else p2
+        path.cubicTo(p1 + (p2 - p0) / 6, p2 - (p3 - p1) / 6, p2)
+    return path
 
 
 def make_font(family: str, size: float) -> QFont:

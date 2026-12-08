@@ -5,6 +5,21 @@ Todos los cambios notables de **Pizarra Zoom** se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y este proyecto se rige por [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.3.0] - 2026-12-08
+
+### Agregado
+- **Flechas y líneas curvas con `Alt`.** Mientras arrastras, `Alt` fija un vértice
+  y la flecha sale curva, pasando suave por él. Se pueden poner varios.
+- **Rehacer** con `Ctrl+Shift+Z` o `Ctrl+Y`.
+- `scripts/prueba_novedades.py`: prueba de rehacer, flechas curvas, texto y memoria.
+
+### Cambiado
+- **El grosor, el color, el tamaño del texto y el del borrador se recuerdan**
+  entre una apertura y otra, y también al reiniciar la computadora (antes volvían
+  a los del `.env` cada vez).
+- **El texto (`T`) sigue al mouse** hasta que escribes la primera letra, como en
+  ZoomIt.
+
 ## [0.2.0] - 2026-12-07
 
 ### Agregado

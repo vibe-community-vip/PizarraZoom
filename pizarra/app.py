@@ -30,7 +30,7 @@ class PizarraApp:
     def __init__(self, app: QApplication) -> None:
         self.app = app
         self.cfg = load_config()
-        self.overlay = Overlay(self.cfg)
+        self.overlay = Overlay(self.cfg, remember=True)
         self.overlay.toast.connect(self._toast)
         self.live = LiveZoom(self.cfg.live_zoom_level, self.cfg.animate)
         self.live.started.connect(self._live_started)

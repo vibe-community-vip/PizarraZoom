@@ -86,7 +86,9 @@ escondido en la flechita `^`). Ya puedes probar `Alt+1`, `Alt+2` y `Alt+5`.
 - Colores: `R` coral, `O` ámbar, `G` menta, `A` azul, `P` violeta, `N` neutro.
 - Borrador: `B` borra la línea completa que toques, `Shift+B` es una goma que borra
   solo el pedazo por donde pasas.
-- `T` texto · `K` pizarra oscura · `W` pizarra clara · `Ctrl+Z` deshacer · `E` borrar todo
+- `Alt` mientras arrastras una flecha: agrega un vértice y la flecha sale curva.
+- `T` texto · `K` pizarra oscura · `W` pizarra clara · `Ctrl+Z` deshacer ·
+  `Ctrl+Shift+Z` rehacer · `E` borrar todo
 - `Esc` o clic derecho para salir.
 
 Un clic sobre el ícono de la bandeja te muestra el resumen.
