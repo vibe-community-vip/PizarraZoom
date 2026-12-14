@@ -70,6 +70,12 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
   `_smooth` (Catmull-Rom a Bézier); la punta toma la dirección del último tramo.
   `nativeEvent` bloquea `SC_KEYMENU` para que soltar Alt no active el menú
   invisible de la ventana y se coma la siguiente tecla.
+- **Difuminar (`X`):** `Item.blur=True` sobre `pen`/`line`/`rect`/`ellipse`. No
+  pinta color: `paint_item(..., blur_src)` recorta con `blur_area()` una copia
+  difuminada de fondo + capa (`blurred()`: achicar y agrandar suavizando, barato).
+  Al empezar el arrastre se difumina una sola vez (`_blur_src`); al reconstruir la
+  capa, cada difuminado usa lo pintado antes que él. Cambiar de pizarra reconstruye
+  la capa. La goma lo quita entero (cortarlo dejaría trazos de color).
 - **Texto:** mientras está vacío sigue al mouse (`mouseMoveEvent`), como ZoomIt.
 - **Atajos temporales** (`Esc`, `Ctrl+Arriba/Abajo`) se registran solo mientras el
   zoom en vivo está activo; si no, robarían esas teclas a todo el sistema.

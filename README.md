@@ -76,6 +76,7 @@ Dentro del modo dibujo:
 | `Shift` + color | Resaltador de ese color |
 | `B` + arrastrar | **Borrador de línea completa:** borra cada trazo, figura, flecha o texto que toques |
 | `Shift+B` + arrastrar | **Goma:** borra solo el pedazo por donde pasas (las figuras quedan cortadas) |
+| `X` + arrastrar | **Difuminar:** tapa con desenfoque lo que tocas (correos, teléfonos, claves). Con `Ctrl` difumina un rectángulo y con `Tab`, una elipse |
 | Rueda o `↑` `↓` | Grosor de la pluma, tamaño del borrador o tamaño del texto mientras escribes. Se recuerdan para la próxima vez, igual que el color |
 | `T` | Escribir texto. Hasta que teclees algo, el texto sigue al mouse. `Enter` = nueva línea, `Esc` = terminar |
 | `K` / `W` | Pizarra oscura / clara (otra vez la misma tecla la quita) |
@@ -101,6 +102,20 @@ volver a la pluma. Cada pasada se deshace de una sola vez con `Ctrl+Z`.
 Funciona en **varios monitores** (se abre en el que tiene el mouse) y con
 **escalas de pantalla de 125 %, 150 %, etc.**: la captura y los trazos se ven
 nítidos a la resolución real de cada monitor.
+
+### Difuminar datos
+
+`X` convierte la pluma en un **lápiz que difumina** lo que tiene debajo: pásalo por
+encima de un correo, un teléfono o una clave para que no se lea en el live o en el
+video. Con `Ctrl` + arrastrar difumina un **rectángulo** completo y con `Tab` +
+arrastrar, una elipse. La rueda cambia el grosor del lápiz. Se deshace con
+`Ctrl+Z` y se quita con el borrador como cualquier trazo. Pulsa `X` otra vez, o
+elige un color, para volver a la pluma.
+
+> En ZoomIt el difuminado va en la `B`. Aquí la `B` ya es el borrador, por eso el
+> difuminado usa la `X`.
+
+![Difuminar: antes y después](docs/difuminar.png)
 
 ### Flechas curvas
 

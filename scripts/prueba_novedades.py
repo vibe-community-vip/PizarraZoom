@@ -130,6 +130,90 @@ finally:
         s.setValue(k, v)
     s.sync()
 
+# ---------------------------------------------------------------- difuminar (X)
+import capturas_demo as cd  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
+
+ov = Overlay(cfg)
+ov.setGeometry(0, 0, cd.W, cd.H)
+ov.mode, ov.board, ov.shot = "draw", None, cd.fake_screen()
+ov._bg_cache = ov._layer = None
+before = ov.grab().toImage()
+key(ov, Qt.Key.Key_X, text="x")
+check(ov.blur_mode, "X activa el difuminado")
+drag(ov, line_pts((40, 100), (260, 140), 10), CTRL)          # rectángulo sobre el menú
+drag(ov, line_pts((420, 160), (900, 160), 30))                # trazo libre sobre una tarjeta
+check(len(ov.items) == 2 and all(it.blur for it in ov.items), "Ctrl+arrastrar y arrastrar difuminan")
+check(ov.items[0].kind == "rect" and ov.items[1].kind == "pen", "rectángulo y lápiz")
+ov._layer = None
+after = ov.grab().toImage()
+
+
+def changed(img_a: QImage, img_b: QImage, x0, y0, x1, y1) -> int:
+    n = 0
+    for y in range(y0, y1, 3):
+        for x in range(x0, x1, 3):
+            if img_a.pixelColor(x, y) != img_b.pixelColor(x, y):
+                n += 1
+    return n
+
+
+check(changed(before, after, 40, 100, 260, 140) > 50, "el texto bajo el rectángulo se difumina")
+check(changed(before, after, 1200, 600, 1500, 800) == 0, "fuera de la zona no cambia nada")
+key(ov, Qt.Key.Key_Z, CTRL)
+check(len(ov.items) == 1, "Ctrl+Z quita el difuminado")
+check(eraser.hits(ov.items[0], QPointF(150, 120), QPointF(150, 120), 2),
+      "el borrador lo toca en cualquier parte del rectángulo")
+check(eraser.cut(ov.items[0], QPointF(150, 120), QPointF(150, 120), 2) == [],
+      "la goma lo quita entero")
+key(ov, Qt.Key.Key_R, text="r")
+check(not ov.blur_mode, "elegir un color vuelve a la pluma")
+key(ov, Qt.Key.Key_Z, CTRL | SHIFT)
+
+
+def ficha():
+    """Una pantalla con datos que no quieres mostrar en un live (inventados)."""
+    from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
+    pm = QPixmap(820, 420)
+    pm.fill(QColor("#F7F7F9"))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setBrush(QColor("white"))
+    p.setPen(QColor("#E2E2E8"))
+    p.drawRoundedRect(30, 30, 760, 360, 14, 14)
+    p.setPen(QColor("#2B2D33"))
+    p.setFont(QFont("Segoe UI Semibold", 22))
+    p.drawText(70, 95, "Ana López")
+    p.setFont(QFont("Segoe UI", 17))
+    rows = (("Correo", "ana.lopez@ejemplo.com"), ("Teléfono", "+52 55 1234 5678"),
+            ("API key", "sk_live_51HxQ2bL9vT0d8kZ"))
+    for i, (k, v) in enumerate(rows):
+        p.setPen(QColor("#9A9AA5"))
+        p.drawText(70, 170 + i * 70, k)
+        p.setPen(QColor("#2B2D33"))
+        p.drawText(230, 170 + i * 70, v)
+    p.end()
+    return pm
+
+
+demo = Overlay(cfg)
+demo.setGeometry(0, 0, 820, 420)
+demo.mode, demo.board, demo.shot = "draw", None, ficha()
+demo._bg_cache = demo._layer = None
+antes = demo.grab()
+key(demo, Qt.Key.Key_X, text="x")
+drag(demo, line_pts((220, 140), (560, 185), 10), CTRL)       # rectángulo sobre el correo
+drag(demo, line_pts((225, 302), (560, 302), 40))             # lápiz sobre la API key
+despues = demo.grab()
+from PySide6.QtGui import QColor, QPainter, QPixmap  # noqa: E402
+lado = QPixmap(820 * 2 + 30, 420)
+lado.fill(QColor("#1E2027"))
+pp = QPainter(lado)
+pp.drawPixmap(0, 0, antes)
+pp.drawPixmap(850, 0, despues)
+pp.end()
+lado.save(str(ROOT / "docs" / "difuminar.png"))
+
 # ---------------------------------------------------------------- imagen
 from PySide6.QtGui import QColor  # noqa: E402
 from pizarra.config import PALETTE  # noqa: E402

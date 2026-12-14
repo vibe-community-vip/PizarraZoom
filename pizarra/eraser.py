@@ -73,6 +73,11 @@ def _head_hit(item: Item, a: QPointF, b: QPointF, r: float) -> bool:
 
 
 def hits(item: Item, a: QPointF, b: QPointF, r: float) -> bool:
+    if item.blur and item.kind in ("rect", "ellipse"):
+        # Un rectángulo difuminado se borra tocándolo en cualquier parte, no solo el borde.
+        area = item.blur_area()
+        if area.contains(a) or area.contains(b):
+            return True
     if item.kind == "text":
         return item.text_path().boundingRect().intersects(_sweep_rect(a, b, r))
     if not item.bounds().intersects(_sweep_rect(a, b, r)):
@@ -89,7 +94,8 @@ def hits(item: Item, a: QPointF, b: QPointF, r: float) -> bool:
 
 def cut(item: Item, a: QPointF, b: QPointF, r: float) -> list[Item] | None:
     """Pedazos que quedan después de pasar la goma, o None si no tocó nada."""
-    if item.kind in ("text", "poly"):
+    if item.kind in ("text", "poly") or item.blur:
+        # El texto, las puntas sueltas y el difuminado se borran enteros con la goma.
         return [] if hits(item, a, b, r) else None
     if not item.bounds().intersects(_sweep_rect(a, b, r)):
         return None

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QPainter,
-                           QPainterPath, QPainterPathStroker, QPen, QPolygonF)
+                           QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF)
 
 from .config import BOARDS
 
@@ -25,6 +25,8 @@ TEXT_SHADOW_PASSES = ((5.0, 0.030, 2.4), (2.6, 0.050, 1.6), (0.8, 0.070, 1.0))
 RECT_RADIUS = 7.0          # esquinas redondeadas de los rectángulos
 TEXT_LETTER_SPACING = 0.4  # px extra entre letras (interletrado)
 TEXT_WEIGHT = QFont.Weight.DemiBold
+BLUR_STRENGTH = 18         # cuánto difumina X (la imagen se achica esta cantidad de veces)
+BLUR_WIDTH_FACTOR = 7      # el lápiz difuminador es 7 veces más grueso que la pluma
 
 
 @dataclass
@@ -39,6 +41,19 @@ class Item:
     font_family: str = "Segoe UI Variable Display"
     highlight: bool = False
     neutral: bool = False           # tinta neutra: cambia de color con la pizarra
+    blur: bool = False              # difuminado (X): no pinta color, difumina lo de abajo
+
+    def blur_area(self) -> QPainterPath:
+        """Zona que difumina: el trazo con su grosor, o el interior de la figura."""
+        if self.kind in ("rect", "ellipse"):
+            return self.path()
+        stroker = QPainterPathStroker()
+        stroker.setWidth(self.width)
+        stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+        stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        area = stroker.createStroke(self.path())
+        area.setFillRule(Qt.FillRule.WindingFill)
+        return area
 
     # -- geometría ---------------------------------------------------------- #
     def path(self) -> QPainterPath:
@@ -174,7 +189,30 @@ def _pen(color: QColor, width: float) -> QPen:
     return pen
 
 
-def paint_item(p: QPainter, item: Item, shadow: bool = True) -> None:
+def blurred(pm: QPixmap, strength: int = BLUR_STRENGTH) -> QPixmap:
+    """Versión difuminada de toda la imagen: se achica y se vuelve a agrandar
+    suavizando. Mucho más barato que un blur real y tapa bien el texto."""
+    w, h = pm.width(), pm.height()
+    smooth = Qt.TransformationMode.SmoothTransformation
+    ignore = Qt.AspectRatioMode.IgnoreAspectRatio
+    small = pm.scaled(max(1, w // strength), max(1, h // strength), ignore, smooth)
+    mid = small.scaled(max(1, w // 4), max(1, h // 4), ignore, smooth)
+    out = mid.scaled(w, h, ignore, smooth)
+    out.setDevicePixelRatio(pm.devicePixelRatio())
+    return out
+
+
+def paint_item(p: QPainter, item: Item, shadow: bool = True, blur_src: QPixmap | None = None) -> None:
+    if item.blur:
+        # El difuminado copia, dentro de su forma, la imagen ya difuminada de lo
+        # que hay debajo (`blur_src`, del tamaño de la ventana).
+        if blur_src is not None and item.points:
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setClipPath(item.blur_area())
+            p.drawPixmap(QPointF(0, 0), blur_src)
+            p.restore()
+        return
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     if item.kind == "text":

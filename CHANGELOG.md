@@ -5,6 +5,14 @@ Todos los cambios notables de **Pizarra Zoom** se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y este proyecto se rige por [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.4.0] - 2026-12-14
+
+### Agregado
+- **Difuminar con `X`.** Lápiz que difumina lo que tiene debajo (para tapar
+  correos, teléfonos o claves en un live). `Ctrl` + arrastrar difumina un
+  rectángulo y `Tab` + arrastrar, una elipse. Entra en deshacer, rehacer y el
+  borrador.
+
 ## [0.3.0] - 2026-12-08
 
 ### Agregado

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QWidget
 
 from .config import NEUTRAL_ON_DARK, NEUTRAL_ON_LIGHT, PALETTE, Config
 from . import eraser
-from .drawing import Item, make_font, paint_board, paint_item, snap
+from .drawing import BLUR_WIDTH_FACTOR, Item, blurred, make_font, paint_board, paint_item, snap
 
 ZOOM_STEP = 1.25
 ZOOM_MIN, ZOOM_MAX = 1.0, 16.0
@@ -69,6 +69,8 @@ class Overlay(QWidget):
         self._entry_click = False
         self.eraser: str | None = None   # None | "stroke" (B) | "segment" (Shift+B)
         self.eraser_radius = 14.0
+        self.blur_mode = False                # X: lápiz y figuras que difuminan
+        self._blur_src: QPixmap | None = None  # lo de abajo ya difuminado, mientras arrastras
         self.history: list[list[Item]] = []   # fotos de `items` para Ctrl+Z
         self.future: list[list[Item]] = []    # lo deshecho, para Ctrl+Shift+Z / Ctrl+Y
         self._erase_before: list[Item] | None = None
@@ -114,6 +116,8 @@ class Overlay(QWidget):
         self.tab_down = False
         self._highlight = False
         self.eraser = None
+        self.blur_mode = False
+        self._blur_src = None
         self.history = []
         self.future = []
         self._erase_before = self._erase_last = None
@@ -262,10 +266,26 @@ class Overlay(QWidget):
             pm.fill(Qt.GlobalColor.transparent)
             p = QPainter(pm)
             for it in self.items:
-                paint_item(p, it, self.cfg.shadow)
+                if it.blur:
+                    # El difuminado necesita ver lo que hay debajo hasta este punto.
+                    p.end()
+                    src = blurred(self._composite(pm))
+                    p = QPainter(pm)
+                    paint_item(p, it, self.cfg.shadow, src)
+                else:
+                    paint_item(p, it, self.cfg.shadow)
             p.end()
             self._layer = pm
         return self._layer
+
+    def _composite(self, layer: QPixmap | None) -> QPixmap:
+        """Fondo + lo dibujado (lo que ves), para difuminarlo."""
+        pm = self._background().copy()
+        if layer is not None:
+            p = QPainter(pm)
+            p.drawPixmap(0, 0, layer)
+            p.end()
+        return pm
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -276,7 +296,7 @@ class Overlay(QWidget):
         if self.items:
             p.drawPixmap(0, 0, self._layer_pixmap())
         if self.current is not None:
-            paint_item(p, self.current, self.cfg.shadow)
+            paint_item(p, self.current, self.cfg.shadow, self._blur_src)
         if self.text_item is not None:
             paint_item(p, self.text_item, self.cfg.shadow)
             self._paint_caret(p)
@@ -337,6 +357,9 @@ class Overlay(QWidget):
         if self.eraser is not None:
             self._eraser_cursor()
             return
+        if self.blur_mode:
+            self._blur_cursor()
+            return
         dpr = self.devicePixelRatioF() or 1.0
         d = max(12.0, self.pen_width + 8)
         pm = QPixmap(round((d + 4) * dpr), round((d + 4) * dpr))
@@ -354,6 +377,40 @@ class Overlay(QWidget):
         p.drawEllipse(QPointF(c, c), 1.6, 1.6)
         p.end()
         self.setCursor(QCursor(pm, round(c), round(c)))
+
+    def _blur_width(self) -> float:
+        return self.pen_width * BLUR_WIDTH_FACTOR
+
+    def _blur_cursor(self) -> None:
+        """Círculo punteado del ancho del lápiz difuminador, con un punto al centro."""
+        dpr = self.devicePixelRatioF() or 1.0
+        r = self._blur_width() / 2
+        size = 2 * r + 6
+        pm = QPixmap(round(size * dpr), round(size * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        c = QPointF(size / 2, size / 2)
+        p.setBrush(QColor(255, 255, 255, 30))
+        p.setPen(QPen(QColor(0, 0, 0, 120), 3.0))
+        p.drawEllipse(c, r, r)
+        dots = QPen(QColor(255, 255, 255, 235), 1.6, Qt.PenStyle.DotLine)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(dots)
+        p.drawEllipse(c, r, r)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 235))
+        p.drawEllipse(c, 1.8, 1.8)
+        p.end()
+        self.setCursor(QCursor(pm, round(size / 2), round(size / 2)))
+
+    def _set_blur(self, on: bool) -> None:
+        self.blur_mode = on
+        if on:
+            self.eraser = None
+            self.toast.emit("difuminar (Ctrl = rectángulo, Tab = elipse)")
+        self._update_cursor()
 
     def _eraser_cursor(self) -> None:
         """Círculo del tamaño real del borrador. Con una × si borra la línea completa."""
@@ -501,10 +558,14 @@ class Overlay(QWidget):
 
     def _add_item(self, item: Item) -> None:
         self._push_history(list(self.items))
+        layer = self._layer_pixmap()  # crea la capa si no existe (sin el item nuevo)
         self.items.append(item)
-        layer = self._layer_pixmap()  # crea la capa si no existe
+        src = None
+        if item.blur:
+            src = self._blur_src or blurred(self._composite(layer))
+            self._blur_src = None
         p = QPainter(layer)
-        paint_item(p, item, self.cfg.shadow)
+        paint_item(p, item, self.cfg.shadow, src)
         p.end()
 
     def _add_vertex(self) -> None:
@@ -570,11 +631,19 @@ class Overlay(QWidget):
             kind = "ellipse"
         else:
             kind = "pen"
+        if self.blur_mode and kind == "arrow":
+            kind = "rect"  # una flecha difuminada no tiene sentido: Ctrl+Shift también es rectángulo
         start = self._maybe_snap(pos, kind)
         self.current = Item(kind, self._color(), self.pen_width, [start, QPointF(start)]
                             if kind != "pen" else [start],
                             highlight=self._highlight and kind == "pen")
         self.current.neutral = PALETTE[self.color_key][1] is None
+        if self.blur_mode:
+            self.current.blur = True
+            self.current.highlight = False
+            self.current.width = self._blur_width()
+            # Se difumina una sola vez lo que se ve ahora; al arrastrar solo se recorta.
+            self._blur_src = blurred(self._composite(self._layer_pixmap() if self.items else None))
         self.update()
 
     def mouseMoveEvent(self, e) -> None:
@@ -618,6 +687,7 @@ class Overlay(QWidget):
             return
         if item.kind == "pen" or (item.points[0] - item.points[-1]).manhattanLength() > 2:
             self._add_item(item)
+        self._blur_src = None
         self.update()
 
     def wheelEvent(self, e) -> None:
@@ -675,10 +745,15 @@ class Overlay(QWidget):
         elif letter == "B":
             self._enter_draw()
             want = "segment" if shift else "stroke"
+            self.blur_mode = False
             self._set_eraser(None if self.eraser == want else want)
+        elif letter == "X":
+            self._enter_draw()
+            self._set_blur(not self.blur_mode)
         elif letter in PALETTE:
             self._enter_draw()
             self.eraser = None
+            self.blur_mode = False
             self.color_key = letter
             self._highlight = shift
             self._update_cursor()
@@ -688,6 +763,8 @@ class Overlay(QWidget):
             want = "dark" if letter == "K" else "light"
             self.board = None if self.board == want else want
             self._bg_cache = None
+            if any(it.blur for it in self.items):
+                self._layer = None  # el difuminado depende del fondo: se recalcula
             self._recolor_neutral()
             self._update_cursor()
             self.update()
@@ -700,6 +777,7 @@ class Overlay(QWidget):
         elif letter == "T":
             self._enter_draw()
             self.eraser = None
+            self.blur_mode = False
             self._start_text(QPointF(self.mapFromGlobal(QCursor.pos())))
         else:
             super().keyPressEvent(e)
