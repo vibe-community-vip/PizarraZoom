@@ -79,12 +79,22 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
 - **Texto:** mientras está vacío sigue al mouse (`mouseMoveEvent`), como ZoomIt.
 - **Atajos temporales** (`Esc`, `Ctrl+Arriba/Abajo`) se registran solo mientras el
   zoom en vivo está activo; si no, robarían esas teclas a todo el sistema.
+- **Foco al abrir:** `SetForegroundWindow` solo funciona si este proceso recibió la
+  última tecla. Con un atajo rápido o mandado por SendInput (Puente F1 manda
+  `Alt↓1↓1↑Alt↑` de golpe), la tecla soltada llega a la otra app antes de que la
+  ventana aparezca y Windows niega el foco: la pizarra se ve, pero `Esc` le llega a
+  otra app. `_force_foreground` reintenta con `AttachThreadInput` y `open()` revisa
+  otra vez a los 30/120/300 ms. Además, mientras la pizarra está abierta `Esc` es un
+  atajo global (`overlay_esc` en `app.py`, llama a `Overlay.escape()`); se libera al
+  cerrar y cede su lugar al `Esc` del zoom en vivo.
 
 ## Cómo probar cambios
 
 - Borrador y deshacer: `.\venv\Scripts\python.exe scripts\prueba_borrador.py`
   (no muestra ventanas; termina en `TODO BIEN`).
 - Rehacer, flecha curva, texto y memoria: `scripts\prueba_novedades.py` (igual).
+- Foco y `Esc` con atajos sintéticos: `scripts\prueba_foco.py`. **Sí** muestra la
+  pizarra y manda teclas: espera 20 s sin uso de la PC antes de empezar.
 - Estilo: `.\venv\Scripts\python.exe scripts\capturas_demo.py` regenera `docs/*.png`
   con el código real de pintado. Míralas antes de dar un cambio visual por bueno.
 - App: `.\venv\Scripts\python.exe pizarra_zoom.py` (con consola). Cierra ZoomIt

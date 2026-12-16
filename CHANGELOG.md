@@ -5,6 +5,15 @@ Todos los cambios notables de **Pizarra Zoom** se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y este proyecto se rige por [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.4.1] - 2026-12-16
+
+### Corregido
+- **`Esc` a veces no cerraba el zoom a la primera.** Si el atajo se soltaba muy
+  rápido (o lo mandaba otra app, como un controlador o un Stream Deck), Windows
+  no le daba el foco del teclado a la pizarra y el `Esc` le llegaba a la app de
+  atrás. Ahora la pizarra toma el foco aunque Windows ponga trabas, y mientras
+  está abierta `Esc` funciona siempre, tenga o no el foco.
+
 ## [0.4.0] - 2026-12-14
 
 ### Agregado

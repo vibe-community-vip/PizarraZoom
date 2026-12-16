@@ -32,6 +32,8 @@ class PizarraApp:
         self.cfg = load_config()
         self.overlay = Overlay(self.cfg, remember=True)
         self.overlay.toast.connect(self._toast)
+        self.overlay.opened.connect(self._overlay_opened)
+        self.overlay.closed.connect(self._overlay_closed)
         self.live = LiveZoom(self.cfg.live_zoom_level, self.cfg.animate)
         self.live.started.connect(self._live_started)
         self.live.stopped.connect(self._live_stopped)
@@ -79,6 +81,8 @@ class PizarraApp:
             if self.overlay.isVisible():
                 self.overlay.request_close()
             self.live.toggle()
+        elif name == "overlay_esc":
+            self.overlay.escape()
         elif name == "live_exit":
             self.live.stop()
         elif name == "live_in":
@@ -98,7 +102,17 @@ class PizarraApp:
         local = QPointF(pos - screen.geometry().topLeft())
         self.overlay.open(screen, shot, mode, local)
 
+    # Mientras la pizarra está abierta, Esc también es un atajo global: así cierra
+    # aunque Windows no le haya dado el foco del teclado a la ventana.
+    def _overlay_opened(self) -> None:
+        if not self.live.active:
+            self.hotkeys.register("overlay_esc", "esc")
+
+    def _overlay_closed(self) -> None:
+        self.hotkeys.unregister("overlay_esc")
+
     def _live_started(self) -> None:
+        self.hotkeys.unregister("overlay_esc")  # el Esc pasa al zoom en vivo
         self.hotkeys.register("live_exit", "esc")
         self.hotkeys.register("live_in", "ctrl+up")
         self.hotkeys.register("live_out", "ctrl+down")

@@ -36,6 +36,7 @@ def _ease_out(t: float) -> float:
 
 
 class Overlay(QWidget):
+    opened = Signal()
     closed = Signal()
     toast = Signal(str)
 
@@ -142,8 +143,33 @@ class Overlay(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
-        _force_foreground(int(self.winId()))
+        self._grab_focus()
+        # Windows puede negar el foco si la tecla soltada del atajo ya llegó a
+        # otra app (pasa con atajos rápidos o enviados por SendInput). Se revisa
+        # otra vez en cuanto la ventana termina de mostrarse.
+        for ms in (30, 120, 300):
+            QTimer.singleShot(ms, self._ensure_focus)
+        self.opened.emit()
+
+    def _grab_focus(self) -> bool:
+        ok = _force_foreground(int(self.winId()))
         self.setFocus()
+        return ok
+
+    def _ensure_focus(self) -> None:
+        if self.isVisible() and not self.closing and not _is_foreground(int(self.winId())):
+            self._grab_focus()
+
+    def escape(self) -> None:
+        """Esc: termina el texto que se escribe o cierra. También llega como atajo
+        global mientras la ventana está abierta (por si no tiene el foco)."""
+        if not self.isVisible() or self.closing:
+            return
+        if self.text_item is not None:
+            self._commit_text()
+            self._grab_focus()
+        else:
+            self.request_close()
 
     def request_close(self) -> None:
         if not self.isVisible() or self.closing:
@@ -727,7 +753,7 @@ class Overlay(QWidget):
             if not e.isAutoRepeat():
                 self._add_vertex()
         elif key == Qt.Key.Key_Escape:
-            self.request_close()
+            self.escape()
         elif self.mode == "zoom" and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             self._set_zoom_target(self.zoom_target * (ZOOM_STEP if key == Qt.Key.Key_Up else 1 / ZOOM_STEP))
         elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
@@ -828,16 +854,40 @@ class Overlay(QWidget):
         self.toast.emit(f"Guardado: {path.name}")
 
 
-def _force_foreground(hwnd: int) -> None:
-    """Pone la ventana al frente con foco de teclado.
+def _is_foreground(hwnd: int) -> bool:
+    try:
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0) == hwnd
+    except Exception:
+        return True
 
-    Windows deja hacerlo porque acabamos de recibir el atajo, pero a veces la
-    ventana queda detrás de una app en pantalla completa; esto lo resuelve.
+
+def _force_foreground(hwnd: int) -> bool:
+    """Pone la ventana al frente con foco de teclado. Devuelve si lo logró.
+
+    `SetForegroundWindow` solo funciona si este proceso recibió la última
+    tecla. Con un atajo rápido (o mandado por SendInput, como Puente F1) la
+    tecla soltada llega a la app de enfrente antes de que la ventana se
+    muestre, y Windows niega el foco: la pizarra se ve, pero `Esc` y las
+    teclas le llegan a la otra app. En ese caso se une un momento la cola de
+    entrada con la de la ventana de enfrente, que sí puede ceder el foco.
     """
     try:
         user32 = ctypes.windll.user32
-        user32.SetForegroundWindow(hwnd)
-        user32.SetActiveWindow(hwnd)
-        user32.SetFocus(hwnd)
+        if user32.SetForegroundWindow(hwnd) and _is_foreground(hwnd):
+            user32.SetFocus(hwnd)
+            return True
+        fg = user32.GetForegroundWindow()
+        fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+        my_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+        attached = bool(fg_tid and fg_tid != my_tid and user32.AttachThreadInput(my_tid, fg_tid, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            user32.SetActiveWindow(hwnd)
+            user32.SetFocus(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(my_tid, fg_tid, False)
+        return _is_foreground(hwnd)
     except Exception:
-        pass
+        return False
