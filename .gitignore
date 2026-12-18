@@ -13,6 +13,7 @@ __pycache__/
 # Logs de depuración
 debug.log
 debug_err.log
+logs/
 
 # Basura del sistema / editores
 .DS_Store

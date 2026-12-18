@@ -88,11 +88,21 @@ visual: rojo puro, sin sombra, fuente vieja, fondo negro puro. Por eso:
   atajo global (`overlay_esc` en `app.py`, llama a `Overlay.escape()`); se libera al
   cerrar y cede su lugar al `Esc` del zoom en vivo.
 
+- **Pintores siempre cerrados:** todo `QPainter` del overlay va con `_painter()`
+  (se cierra aunque haya excepción) y cada trazo se pinta con `_safe_paint()`.
+  Con `pythonw` las excepciones no se ven, y un pintor abierto sobre un pixmap que
+  se destruye tumba el proceso (0xC0000005 en shiboken6, visto el 18-dic).
+- **Log:** sin consola, `pizarra_zoom.py` manda stdout/stderr, avisos de Qt y
+  `faulthandler` (pila de todos los hilos si el proceso cae) a `logs/pizarra.log`.
+  Ante un cierre inesperado, empieza por ahí.
+
 ## Cómo probar cambios
 
 - Borrador y deshacer: `.\venv\Scripts\python.exe scripts\prueba_borrador.py`
   (no muestra ventanas; termina en `TODO BIEN`).
 - Rehacer, flecha curva, texto y memoria: `scripts\prueba_novedades.py` (igual).
+- Estabilidad: `scripts\fuzz_overlay.py [segundos] [semilla]` (sin ventanas; miles
+  de acciones al azar; termina en `TODO BIEN`).
 - Foco y `Esc` con atajos sintéticos: `scripts\prueba_foco.py`. **Sí** muestra la
   pizarra y manda teclas: espera 20 s sin uso de la PC antes de empezar.
 - Estilo: `.\venv\Scripts\python.exe scripts\capturas_demo.py` regenera `docs/*.png`

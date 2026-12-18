@@ -5,6 +5,20 @@ Todos los cambios notables de **Pizarra Zoom** se documentan en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/)
 y este proyecto se rige por [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.4.2] - 2026-12-18
+
+### Corregido
+- **La app podía cerrarse sola** después de un rato de uso intenso (cierre de
+  `pythonw.exe` en `shiboken6`). Ahora un error a mitad de un pintado ya no deja
+  el pintor abierto: se pierde ese fotograma y la app sigue.
+
+### Agregado
+- **Registro de fallos** en `logs/pizarra.log` cuando corre sin consola
+  (`pythonw`): errores, avisos de Qt y, si el proceso se cae, la pila de cada
+  hilo. Si se vuelve a cerrar sola, ese archivo dice dónde.
+- `scripts/fuzz_overlay.py`: repite al azar miles de acciones (colores, K/W,
+  borrador, difuminar, deshacer y rehacer, rueda en ráfagas, texto, abrir y cerrar).
+
 ## [0.4.1] - 2026-12-16
 
 ### Corregido

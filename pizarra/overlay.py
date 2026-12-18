@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import ctypes
 import time
+import traceback
+from contextlib import contextmanager
 from datetime import datetime
 
 from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSettings, Qt, QTimer, Signal
@@ -270,17 +272,16 @@ class Overlay(QWidget):
         dpr = self.devicePixelRatioF()
         pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
         pm.setDevicePixelRatio(dpr)
-        p = QPainter(pm)
         rect = QRectF(self.rect())
-        if self.board:
-            paint_board(p, rect, self.board, self.cfg.grid_spacing)
-        elif self.shot is not None:
-            sd = self.shot.devicePixelRatio()
-            src = self.src_rect(self.zoom)
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom > 1.001)
-            p.drawPixmap(rect, self.shot, QRectF(src.x() * sd, src.y() * sd,
-                                                 src.width() * sd, src.height() * sd))
-        p.end()
+        with _painter(pm) as p:
+            if self.board:
+                paint_board(p, rect, self.board, self.cfg.grid_spacing)
+            elif self.shot is not None:
+                sd = self.shot.devicePixelRatio()
+                src = self.src_rect(self.zoom)
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom > 1.001)
+                p.drawPixmap(rect, self.shot, QRectF(src.x() * sd, src.y() * sd,
+                                                     src.width() * sd, src.height() * sd))
         self._bg_cache = pm
         return pm
 
@@ -290,17 +291,15 @@ class Overlay(QWidget):
             pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
             pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.GlobalColor.transparent)
-            p = QPainter(pm)
-            for it in self.items:
-                if it.blur:
-                    # El difuminado necesita ver lo que hay debajo hasta este punto.
-                    p.end()
-                    src = blurred(self._composite(pm))
-                    p = QPainter(pm)
-                    paint_item(p, it, self.cfg.shadow, src)
-                else:
-                    paint_item(p, it, self.cfg.shadow)
-            p.end()
+            with _painter(pm) as p:
+                for it in self.items:
+                    src = None
+                    if it.blur:
+                        # El difuminado necesita ver lo que hay debajo hasta este punto.
+                        p.end()
+                        src = blurred(self._composite(pm))
+                        p.begin(pm)
+                    _safe_paint(p, it, self.cfg.shadow, src)
             self._layer = pm
         return self._layer
 
@@ -308,25 +307,28 @@ class Overlay(QWidget):
         """Fondo + lo dibujado (lo que ves), para difuminarlo."""
         pm = self._background().copy()
         if layer is not None:
-            p = QPainter(pm)
-            p.drawPixmap(0, 0, layer)
-            p.end()
+            with _painter(pm) as p:
+                p.drawPixmap(0, 0, layer)
         return pm
 
     def paintEvent(self, _event) -> None:
-        p = QPainter(self)
-        if self.closing and self._close_composite is not None:
-            self._paint_telescope(p)
-            return
-        p.drawPixmap(0, 0, self._background())
-        if self.items:
-            p.drawPixmap(0, 0, self._layer_pixmap())
-        if self.current is not None:
-            paint_item(p, self.current, self.cfg.shadow, self._blur_src)
-        if self.text_item is not None:
-            paint_item(p, self.text_item, self.cfg.shadow)
-            self._paint_caret(p)
-        p.end()
+        # Un error aquí no debe dejar el QPainter abierto: con pythonw no se ve
+        # la excepción y un pintor colgado puede tumbar el proceso más tarde.
+        try:
+            with _painter(self) as p:
+                if self.closing and self._close_composite is not None and self.shot is not None:
+                    self._paint_telescope(p)
+                    return
+                p.drawPixmap(0, 0, self._background())
+                if self.items:
+                    p.drawPixmap(0, 0, self._layer_pixmap())
+                if self.current is not None:
+                    _safe_paint(p, self.current, self.cfg.shadow, self._blur_src)
+                if self.text_item is not None:
+                    _safe_paint(p, self.text_item, self.cfg.shadow)
+                    self._paint_caret(p)
+        except Exception:
+            traceback.print_exc()
 
     def _paint_telescope(self, p: QPainter) -> None:
         z = self.zoom
@@ -590,9 +592,8 @@ class Overlay(QWidget):
         if item.blur:
             src = self._blur_src or blurred(self._composite(layer))
             self._blur_src = None
-        p = QPainter(layer)
-        paint_item(p, item, self.cfg.shadow, src)
-        p.end()
+        with _painter(layer) as p:
+            _safe_paint(p, item, self.cfg.shadow, src)
 
     def _add_vertex(self) -> None:
         """Alt mientras arrastras una flecha o línea: fija un vértice donde está el
@@ -852,6 +853,30 @@ class Overlay(QWidget):
         path = folder / f"pizarra-{datetime.now():%Y%m%d-%H%M%S}.png"
         self._snapshot().save(str(path), "PNG")
         self.toast.emit(f"Guardado: {path.name}")
+
+
+@contextmanager
+def _painter(device):
+    """QPainter que siempre se cierra, aunque haya una excepción a medio pintar.
+    Un pintor abierto sobre un pixmap que se destruye tumba el proceso."""
+    p = QPainter(device)
+    try:
+        yield p
+    finally:
+        if p.isActive():
+            p.end()
+
+
+def _safe_paint(p: QPainter, item: Item, shadow: bool, blur_src: QPixmap | None = None) -> None:
+    """Pinta un trazo; si ese trazo falla, se salta (y queda en el log) sin
+    romper el resto del dibujo."""
+    p.save()
+    try:
+        paint_item(p, item, shadow, blur_src)
+    except Exception:
+        traceback.print_exc()
+    finally:
+        p.restore()
 
 
 def _is_foreground(hwnd: int) -> bool:
